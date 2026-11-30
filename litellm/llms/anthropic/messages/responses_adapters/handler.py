@@ -368,7 +368,6 @@ def _build_responses_kwargs(
     if output_format:
         request_data["output_format"] = output_format
 
-    caller_extra_body: Final = as_str_mapping(forwarded_kwargs.get("extra_body")) or {}
     anthropic_request: Final = AnthropicMessagesRequest(**request_data)
     responses_kwargs: Final = _ADAPTER.translate_request(
         anthropic_request,

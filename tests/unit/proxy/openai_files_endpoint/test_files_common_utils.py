@@ -406,7 +406,6 @@ from openai.types.batch import BatchRequestCounts
 from litellm.proxy.openai_files_endpoints.common_utils import (
     _completed_batch_safe_to_retire,
 )
-from litellm.proxy.openai_files_endpoints.common_utils import canonical_provider_file_id, encode_file_id_with_model, provider_file_id_spellings
 
 
 def _completed_batch_for_retire(output_file_id: str | None, counts: BatchRequestCounts | None = None) -> LiteLLMBatch:

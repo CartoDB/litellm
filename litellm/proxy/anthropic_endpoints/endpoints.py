@@ -23,7 +23,6 @@ from litellm.llms.anthropic.count_tokens.transformation import COUNT_TOKEN_OPTIO
 from litellm.llms.anthropic.messages.context_management import (
     AnthropicContextManagementError,
 )
-from litellm.llms.anthropic.messages.responses_adapters.handler import RESPONSES_SYSTEM_PLACEMENT_PARAMS
 from litellm.proxy._types import *
 from litellm.proxy.anthropic_endpoints.answered_status import with_answered_status
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth

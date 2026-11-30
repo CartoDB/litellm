@@ -100,8 +100,6 @@ from litellm.proxy.spend_tracking.carried_budget_state import carried_budget_met
 from litellm.types.videos.utils import encode_video_id_with_provider
 from tests.unit.proxy.db.fake_prisma_engine import engine_call
 from tests._master_key import MASTER_KEY
-from litellm.proxy.hooks.parallel_request_limiter_v3 import PROXY_MaxParallelRequestsHandler_v3
-from litellm.proxy.utils import InternalUsageCache
 
 
 class _RoutingRequest:
