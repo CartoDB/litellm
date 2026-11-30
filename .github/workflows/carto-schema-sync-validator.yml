@@ -10,8 +10,10 @@ on:
       - carto/main
     paths:
       - 'schema.prisma'
+      - 'litellm/schema.prisma'
       - 'litellm/proxy/schema.prisma'
       - 'litellm-proxy-extras/**/schema.prisma'
+      - 'litellm/proxy-extras/**/schema.prisma'
 
   workflow_dispatch:
     inputs:
@@ -80,29 +82,39 @@ jobs:
             exit 0
           fi
 
-          # Check root schema.prisma
-          if [ -f "schema.prisma" ]; then
-            echo "Checking schema.prisma..."
+          # Upstream moved the canonical schema from the repo root to litellm/ in v1.111.1
+          SCHEMA="litellm/schema.prisma"
+          if [ ! -f "${SCHEMA}" ]; then
+            SCHEMA="schema.prisma"
+          fi
+          UPSTREAM_SCHEMA="litellm/schema.prisma"
+          if ! git cat-file -e "${VERSION}:${UPSTREAM_SCHEMA}" 2>/dev/null; then
+            UPSTREAM_SCHEMA="schema.prisma"
+          fi
+          echo "schema=${SCHEMA}" >> "$GITHUB_OUTPUT"
+
+          if [ -f "${SCHEMA}" ]; then
+            echo "Checking ${SCHEMA} against ${VERSION}:${UPSTREAM_SCHEMA}..."
 
             # Count models in each schema
-            UPSTREAM_TABLES=$(git show ${VERSION}:schema.prisma 2>/dev/null | grep -c "^model " || echo "0")
-            CURRENT_TABLES=$(grep -c "^model " schema.prisma || echo "0")
+            UPSTREAM_TABLES=$(git show "${VERSION}:${UPSTREAM_SCHEMA}" 2>/dev/null | grep -c "^model " || echo "0")
+            CURRENT_TABLES=$(grep -c "^model " "${SCHEMA}" || echo "0")
 
             echo "  Current: $CURRENT_TABLES models"
             echo "  Upstream ($VERSION): $UPSTREAM_TABLES models"
 
             if [ "$CURRENT_TABLES" -lt "$UPSTREAM_TABLES" ]; then
-              echo "::error::schema.prisma is missing models! Current: $CURRENT_TABLES, Upstream: $UPSTREAM_TABLES"
+              echo "::error::${SCHEMA} is missing models! Current: $CURRENT_TABLES, Upstream: $UPSTREAM_TABLES"
               ERRORS=$((ERRORS + 1))
 
               # Show missing tables
               echo ""
               echo "Missing tables:"
               comm -23 \
-                <(git show ${VERSION}:schema.prisma | grep "^model " | awk '{print $2}' | sort) \
-                <(grep "^model " schema.prisma | awk '{print $2}' | sort)
+                <(git show "${VERSION}:${UPSTREAM_SCHEMA}" | grep "^model " | awk '{print $2}' | sort) \
+                <(grep "^model " "${SCHEMA}" | awk '{print $2}' | sort)
             elif [ "$CURRENT_TABLES" -gt "$UPSTREAM_TABLES" ]; then
-              echo "::notice::schema.prisma has more models than upstream (CARTO additions)"
+              echo "::notice::${SCHEMA} has more models than upstream (CARTO additions)"
             else
               echo "Model count matches upstream"
             fi
@@ -114,7 +126,7 @@ jobs:
           echo ""
           echo "Checking required tables..."
           for TABLE in $REQUIRED_TABLES; do
-            if grep -q "^model $TABLE" schema.prisma; then
+            if grep -q "^model $TABLE" "${SCHEMA}"; then
               echo "  ✅ $TABLE"
             else
               echo "  ❌ $TABLE - MISSING"
@@ -141,7 +153,7 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.version }}"
 
-          gh pr comment ${{ github.event.pull_request.number }} --body "$(cat <<'EOF'
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body "$(cat <<'EOF'
           ## ❌ Schema Sync Validation Failed
 
           The `schema.prisma` file is missing tables from upstream. This will cause runtime errors like:
@@ -153,8 +165,8 @@ jobs:
 
           Sync schema.prisma from upstream:
           ```bash
-          git show ${{ steps.version.outputs.version }}:schema.prisma > schema.prisma
-          git add schema.prisma
+          git show ${{ steps.version.outputs.version }}:${{ steps.validate.outputs.schema }} > ${{ steps.validate.outputs.schema }}
+          git add ${{ steps.validate.outputs.schema }}
           git commit -m "fix: sync schema.prisma from upstream"
           git push
           ```
@@ -188,7 +200,7 @@ jobs:
           **Validation Result:** ${{ steps.validate.outputs.validation || 'unknown' }}
 
           ### Checked Files
-          - \`schema.prisma\` (root)
+          - \`${{ steps.validate.outputs.schema || 'schema.prisma' }}\`
 
           ### Required Tables Verified
           - LiteLLM_AgentsTable
