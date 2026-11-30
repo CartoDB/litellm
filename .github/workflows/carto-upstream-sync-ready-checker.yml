@@ -224,10 +224,14 @@ jobs:
             '{channel: $channel, unfurl_links: false,
               text: ":warning: LiteLLM upstream sync <\($url)|PR> has failing workflows outside the required list: \($failed). The CI fixer does not handle them, so a human needs to disable, fix or accept them"}' \
             > /tmp/ungated_payload.json
-          curl -sf -X POST https://slack.com/api/chat.postMessage \
+          RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer ${SLACK_KEY}" \
             -H "Content-Type: application/json" \
-            -d @/tmp/ungated_payload.json > /dev/null
+            -d @/tmp/ungated_payload.json)
+          if ! jq -e '.ok == true' <<< "${RESPONSE}" > /dev/null; then
+            echo "::error::Slack rejected the ungated failure alert with $(jq -r '.error // "unknown"' <<< "${RESPONSE}")"
+            exit 1
+          fi
 
           gh pr comment "${PR_NUMBER}" --repo ${{ github.repository }} \
             --body "Failing workflows outside \`.github/carto-sync-required-workflows.yml\`: ${UNGATED_FAILED}. They do not block sync-ready and the CI fixer ignores them. <!-- ${MARKER} -->"
@@ -355,21 +359,24 @@ jobs:
             exit 0
           fi
 
-          # Send to Slack
-          RESPONSE=$(curl -s -X POST https://slack.com/api/chat.postMessage \
-            -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
-            -H "Content-Type: application/json" \
-            -d @/tmp/slack_payload.json)
+          post() {
+            curl -sS -X POST https://slack.com/api/chat.postMessage \
+              -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
+              -H "Content-Type: application/json" \
+              -d @"$1"
+          }
 
-          if echo "$RESPONSE" | jq -e '.ok == true' > /dev/null 2>&1; then
-            if [[ -n "${THREAD_TS}" ]]; then
-              echo "✅ [Slack] Tests passed notification sent (replied in thread)"
-            else
-              echo "✅ [Slack] Tests passed notification sent (new message)"
-            fi
-          else
-            ERROR=$(echo "$RESPONSE" | jq -r '.error // "unknown"')
-            echo "⚠️ [Slack] Failed to send notification: ${ERROR}"
+          RESPONSE=$(post /tmp/slack_payload.json)
+          if [[ -n "${THREAD_TS}" ]] && ! jq -e '.ok == true' <<< "${RESPONSE}" > /dev/null; then
+            echo "::warning::Slack rejected the reply in thread ${THREAD_TS} with $(jq -r '.error // "unknown"' <<< "${RESPONSE}"), so it goes to the channel instead"
+            jq 'del(.thread_ts, .reply_broadcast)' /tmp/slack_payload.json > /tmp/slack_payload_channel.json
+            RESPONSE=$(post /tmp/slack_payload_channel.json)
           fi
+
+          if ! jq -e '.ok == true' <<< "${RESPONSE}" > /dev/null; then
+            echo "::error::Slack rejected the Step 4 notification with $(jq -r '.error // "unknown"' <<< "${RESPONSE}")"
+            exit 1
+          fi
+          echo "✅ [Slack] Tests passed notification sent"
 
           echo "::endgroup::"
