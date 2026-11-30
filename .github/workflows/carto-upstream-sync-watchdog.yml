@@ -35,14 +35,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SLACK_CHANNEL: "C0A11FKJHDK"  # litellm-fork changelog
+  # litellm-fork, then carto3-litellm-upstream-sync-weekly-cadence. The first channel's thread keeps the plain
+  # SLACK_THREAD_TS marker, the others are SLACK_THREAD_TS_<channel>
+  SLACK_CHANNELS: "C0A11FKJHDK C0A8J1X86BE"
 
 jobs:
   watchdog:
     name: Judge sync pipeline runs
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event.workflow_run.conclusion != 'success'
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
     permissions:
       actions: read
       checks: read
