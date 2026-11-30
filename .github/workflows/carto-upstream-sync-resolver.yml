@@ -20,7 +20,7 @@ name: CARTO Upstream Sync - Conflict Resolver # do not change the name since is 
 # - Only runs on upstream-sync/* branches (not main directly)
 # - Only runs when conflicts are detected
 # - Blocks external forks
-# - Rate limited (max-turns: 250, job timeout: 90 mins)
+# - Rate limited (max-turns: 250, job timeout: 120 mins)
 
 on:
   pull_request:
@@ -273,7 +273,7 @@ jobs:
   claude-resolve:
     name: Claude Code Conflict Resolution
     runs-on: ubuntu-latest
-    timeout-minutes: 90  # Job timeout is the real limit (not max-turns)
+    timeout-minutes: 120  # Job timeout is the real limit (not max-turns)
     needs: [security-check, check-eligibility]
     if: needs.security-check.outputs.authorized == 'true' && needs.check-eligibility.outputs.eligible == 'true' && needs.check-eligibility.outputs.verify-only != 'true'
 
@@ -452,7 +452,7 @@ jobs:
           | 📌 Push to PR | Pending |
 
           > [!NOTE]
-          > This may take **30-90 minutes** for large PRs. Resolution commits will be pushed directly to this PR.
+          > This may take **30-120 minutes** for large PRs. Resolution commits will be pushed directly to this PR.
 
           <details>
           <summary>📋 Resolution Process (click to expand)</summary>
@@ -1013,15 +1013,29 @@ jobs:
 
             ## VERIFICATION (Before Saying Done)
 
-            Run Docker build to catch ALL errors at once:
-            ```bash
-            docker build -f docker/Dockerfile.non_root . 2>&1 | tail -100
-            ```
+            The test gate and the Docker build each load the whole runner. Run
+            together, they saturated it and GitHub shut the runner down in the
+            middle of the v1.111.1 resolution. Run them one at a time, in this order:
 
-            Iterate until success:
-            1. Fix error
-            2. Run Docker build again
-            3. Repeat until no errors
+            1. The canary tests, then the full gate (commands in "Canary tests"
+               above). Fix and re-run until they pass.
+            2. Only after the gate has exited, build the Dockerfile that CARTO's
+               image build uses, the `file:` in `.github/workflows/docker-build-multiarch.yaml`:
+               ```bash
+               DOCKERFILE=$(sed -n 's/^ *file: *//p' .github/workflows/docker-build-multiarch.yaml)
+               docker build -f "$DOCKERFILE" . 2>&1 | tail -100
+               ```
+               If your resolution moves or deletes that Dockerfile, update that
+               `file:` in the same resolution, so CARTO's image build and this
+               check keep building the same file. Fix and rebuild until it
+               succeeds. If a fix changes Python code, run the gate again before
+               the next build.
+
+            Never start the gate, any pytest run, or a Docker build while another
+            of them is still running, and never push one of them into the
+            background (`&`, `nohup`, `setsid`). Background tasks are turned off in
+            this session and a Bash call waits up to 45 minutes, so run each one in
+            the foreground and wait for it to finish.
 
             Also run:
             ```bash
@@ -1086,9 +1100,8 @@ jobs:
             5. **Implement the CARTO feature** in the new upstream code structure
 
             6. **Verify** both CARTO feature AND upstream functionality work:
-               ```bash
-               docker build -f docker/Dockerfile.non_root . 2>&1 | tail -100
-               ```
+               run the gate, then the Docker build, one after the other as
+               described in VERIFICATION.
 
             ### Step 4: Complete verification checklist
 
@@ -1168,6 +1181,9 @@ jobs:
         env:
           ANTHROPIC_VERTEX_PROJECT_ID: carto-ci-resources
           CLOUD_ML_REGION: global
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+          BASH_DEFAULT_TIMEOUT_MS: "2700000"
+          BASH_MAX_TIMEOUT_MS: "2700000"
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
