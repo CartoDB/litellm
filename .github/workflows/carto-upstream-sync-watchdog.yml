@@ -70,7 +70,7 @@ jobs:
       - name: Judge the run
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          SLACK_KEY: ${{ secrets.SLACK_KEY }}
+          SLACK_KEY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry-run) && secrets.SLACK_KEY || '' }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
           DRY_RUN_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && '--dry-run' || '' }}
         run: python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}" ${DRY_RUN_FLAG}
