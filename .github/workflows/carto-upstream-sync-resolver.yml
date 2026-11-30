@@ -882,7 +882,7 @@ jobs:
             ROOT=tests/test_litellm; [ -d tests/unit ] && ROOT=tests/unit
             uv run --no-sync pytest \
               "$ROOT/responses/litellm_completion_transformation/test_session_handler.py" \
-              "$ROOT/responses/litellm_completion_transformation/test_tool_call_streaming_transformation.py" \
+              "$ROOT/responses/litellm_completion_transformation/test_streaming_iterator_transformation.py" \
               -q 2>&1 | tail -20
             ```
             Then run the full gate exactly as CI does:
