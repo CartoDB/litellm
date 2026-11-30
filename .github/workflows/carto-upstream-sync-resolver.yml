@@ -698,7 +698,7 @@ jobs:
           github_token: ${{ steps.app-token.outputs.token }}
           allowed_bots: carto-litellm-sync
           show_full_output: true
-          claude_args: "--model claude-opus-5-5 --max-turns 250 --allowedTools Read,Write,Edit,Bash,Grep,Glob ${{ github.event.inputs.debug == 'true' && '--debug' || '' }}"
+          claude_args: "--model claude-opus-5-5 --max-turns 250 --allowedTools Read,Write,Edit,Bash,Grep,Glob --disallowedTools Monitor ${{ github.event.inputs.debug == 'true' && '--debug' || '' }}"
           settings: |
             {
               "hooks": {
@@ -708,7 +708,7 @@ jobs:
                     "hooks": [
                       {
                         "type": "command",
-                        "command": "c=$(jq -r '.tool_input.command // empty'); printf '%s' \"$c\" | grep -Eq 'docker( buildx)? build|pytest' || exit 0; printf '%s' \"$c\" | grep -Eq '(^|[^&>|])&([^&>]|$)|nohup|setsid|disown' || exit 0; echo 'Blocked: run docker build and pytest in the foreground, one at a time, as VERIFICATION says.' >&2; exit 2"
+                        "command": "c=$(jq -r '.tool_input.command // empty'); printf '%s' \"$c\" | grep -Eq 'docker[^|;&]* build|pytest' || exit 0; printf '%s' \"$c\" | grep -Eq '(^|[^&>|])&([^&>]|$)|nohup|setsid|disown' || exit 0; echo 'Blocked: run docker build and pytest in the foreground, one at a time, as VERIFICATION says.' >&2; exit 2"
                       }
                     ]
                   }
