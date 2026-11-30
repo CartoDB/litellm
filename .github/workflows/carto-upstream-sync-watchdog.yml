@@ -1,0 +1,82 @@
+name: CARTO Upstream Sync - Watchdog
+
+# Reruns a failed or timed-out sync pipeline run until it has used three attempts, posts a notice for each
+# failure and a needs-human alert when the budget is spent. A stuck job needs no sweep here: GitHub ends it
+# at its timeout-minutes and that completion fires workflow_run. The decisions live in
+# .github/scripts/sync_watchdog.py
+
+on:
+  workflow_run:
+    # Must equal PIPELINE in .github/scripts/sync_watchdog.py (enforced by test_sync_watchdog.py)
+    workflows:
+      - "CARTO - Upstream Sync"
+      - "CARTO Upstream Sync - Conflict Resolver"
+      - "CARTO Upstream Sync - CI Fixer"
+      - "CARTO Upstream Sync - Ready Checker"
+      - "CARTO Upstream Sync - Customizations Analyzer"
+    types:
+      - completed
+
+  # workflow_run only fires from the default branch, so a branch can only be validated through a dry run
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: "Pipeline run to judge"
+        required: true
+      dry-run:
+        description: "Only log the decision, never rerun or post to Slack"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: sync-watchdog-${{ github.event.workflow_run.id || inputs.run-id }}
+  cancel-in-progress: false
+
+env:
+  SLACK_CHANNEL: "C0A11FKJHDK"  # litellm-fork changelog
+
+jobs:
+  watchdog:
+    name: Judge sync pipeline runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event.workflow_run.conclusion != 'success'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      # Events caused by GITHUB_TOKEN start no workflows, and the watchdog has to see each rerun attempt finish
+      - name: Mint carto-litellm-sync token
+        id: app-token
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry-run
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.LITELLM_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LITELLM_SYNC_APP_PRIVATE_KEY }}
+          permission-actions: write
+          permission-checks: read
+          permission-pull-requests: read
+
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/sync_watchdog.py
+          sparse-checkout-cone-mode: false
+
+      - name: Judge the run
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          SLACK_KEY: ${{ secrets.SLACK_KEY }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+        run: |
+          set -eu
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}" --dry-run
+          else
+            python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}"
+          fi
