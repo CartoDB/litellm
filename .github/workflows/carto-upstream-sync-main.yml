@@ -38,6 +38,11 @@ on:
         type: boolean
         default: false
 
+# The sync watchdog reruns failed runs, and two overlapping runs would force-push the same sync branch
+concurrency:
+  group: carto-upstream-sync-main
+  cancel-in-progress: false
+
 jobs:
   ##############################################################################
   # Check for New Release
@@ -417,6 +422,7 @@ jobs:
       pr-url: ${{ steps.create-pr.outputs.pr-url }}
       pr-number: ${{ steps.create-pr.outputs.pr-number }}
       sync-branch: ${{ steps.create-sync-branch.outputs.branch-name }}
+      mergeable: ${{ steps.conflicts.outputs.mergeable }}
     steps:
       - name: Mint carto-litellm-sync token
         id: app-token
@@ -671,6 +677,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Check conflicts and trigger resolver
+        id: conflicts
         if: steps.create-pr.outputs.pr-url != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -696,6 +703,7 @@ jobs:
           done
 
           echo "[Sync] Mergeable status: ${MERGEABLE}"
+          echo "mergeable=${MERGEABLE}" >> $GITHUB_OUTPUT
 
           if [[ "${MERGEABLE}" == "CONFLICTING" ]]; then
             echo "[Sync] ⚠️ PR has conflicts - triggering resolver workflow"
@@ -742,6 +750,7 @@ jobs:
           EXISTING_PR_VERSION: ${{ needs.check-carto-main-sync.outputs.pr-version }}
           NEW_PR_URL: ${{ needs.create-sync-pr.outputs.pr-url }}
           NEW_PR_NUMBER: ${{ needs.create-sync-pr.outputs.pr-number }}
+          NEW_PR_MERGEABLE: ${{ needs.create-sync-pr.outputs.mergeable }}
           # Job results for all dependencies
           RESULT_CHECK_RELEASE: ${{ needs.check-new-release.result }}
           RESULT_SYNC_MAIN: ${{ needs.sync-main-branch.result }}
@@ -799,7 +808,7 @@ jobs:
             SUMMARY="Workflow failed in:${FAILED_JOBS}"
             VERSION_FIELD="*Version*\n\`v${CURRENT_VERSION:-unknown}\`"
             STATUS_FIELD="*Status*\n:x: Failed"
-            NEXT_ACTION="Check workflow logs and fix the issue."
+            NEXT_ACTION="The sync watchdog reruns failed runs and posts here if a human is needed."
             PR_URL="${WORKFLOW_RUN_URL}"
           else
           # Determine notification type and build content
@@ -820,8 +829,13 @@ jobs:
                   SUMMARY="${COMMITS_BEHIND} commits behind upstream"
                   VERSION_FIELD="*Commits*\n${COMMITS_BEHIND} behind"
                 fi
-                STATUS_FIELD="*Status*\n:hourglass_flowing_sand: Tests running"
-                NEXT_ACTION="Automated tests will run. Review when ready."
+                if [[ "${NEW_PR_MERGEABLE}" == "CONFLICTING" ]]; then
+                  STATUS_FIELD="*Status*\n:hourglass_flowing_sand: Resolving conflicts"
+                  NEXT_ACTION="The PR has merge conflicts, so no tests can run yet. The conflict resolver is working on them, and tests start once it pushes the resolution."
+                else
+                  STATUS_FIELD="*Status*\n:hourglass_flowing_sand: Tests running"
+                  NEXT_ACTION="Automated tests will run. Review when ready."
+                fi
               else
                 COLOR="#1E88E5"  # Blue - neutral/informative
                 PROGRESS=$(make_progress 2)
