@@ -269,6 +269,37 @@ def test_websocket_url_on_an_openai_v1_base_dials_v1_responses_once(api_base: st
     assert AzureOpenAIResponsesAPIConfig().get_websocket_url(api_base=api_base, litellm_params={}) == expected_url
 
 
+@pytest.mark.parametrize(
+    "api_base",
+    [
+        "https://res.openai.azure.com",
+        "https://res.openai.azure.com/",
+        "https://res.openai.azure.com/openai/responses",
+        "https://res.openai.azure.com/openai/deployments/gpt-4o",
+        "https://res.openai.azure.com/openai/deployments/gpt-4o/",
+        "https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions",
+        "https://res.openai.azure.com/openai/deployments/gpt-4o/embeddings",
+    ],
+)
+def test_get_complete_url_drops_chat_completions_deployment_path(api_base: str):
+    result: Final = AzureOpenAIResponsesAPIConfig().get_complete_url(
+        api_base=api_base, litellm_params={"api_version": "2025-04-01-preview"}
+    )
+
+    assert result == "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview"
+
+
+def test_get_complete_url_keeps_query_when_dropping_deployment_path():
+    result: Final = AzureOpenAIResponsesAPIConfig().get_complete_url(
+        api_base=(
+            "https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2025-03-01-preview"
+        ),
+        litellm_params={"api_version": "2025-04-01-preview"},
+    )
+
+    assert result == "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview"
+
+
 @pytest.mark.serial
 @pytest.mark.parametrize(
     ("api_base", "api_version", "expected_url"),
