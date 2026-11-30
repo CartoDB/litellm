@@ -38,6 +38,11 @@ on:
         type: boolean
         default: false
 
+# The sync watchdog reruns failed runs, and two overlapping runs would force-push the same sync branch
+concurrency:
+  group: carto-upstream-sync-main
+  cancel-in-progress: false
+
 jobs:
   ##############################################################################
   # Check for New Release
