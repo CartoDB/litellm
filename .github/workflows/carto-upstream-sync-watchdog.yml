@@ -72,11 +72,5 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           SLACK_KEY: ${{ secrets.SLACK_KEY }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
-        run: |
-          set -eu
-          if [[ "${DRY_RUN}" == "true" ]]; then
-            python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}" --dry-run
-          else
-            python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}"
-          fi
+          DRY_RUN_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && '--dry-run' || '' }}
+        run: python3 .github/scripts/sync_watchdog.py --run-id "${RUN_ID}" ${DRY_RUN_FLAG}

@@ -178,13 +178,13 @@ def message(run: Run, decision: Decision) -> Message | None:
 
 
 def _timed_out(github: GitHub, repo: str, jobs: Sequence[Job]) -> frozenset[int]:
-    cancelled: Final = tuple(job.id for job in jobs if job.conclusion == "cancelled")
     return frozenset(
-        job_id
-        for job_id in cancelled
-        if any(
+        job.id
+        for job in jobs
+        if job.conclusion == "cancelled"
+        and any(
             TIMEOUT_ANNOTATION in cast(str, note["message"])
-            for note in _items(github.get(f"repos/{repo}/check-runs/{job_id}/annotations"))
+            for note in _items(github.get(f"repos/{repo}/check-runs/{job.id}/annotations"))
         )
     )
 

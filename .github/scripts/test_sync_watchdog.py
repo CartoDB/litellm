@@ -30,10 +30,6 @@ SYNC_PR: Final = {"number": 158, "head": {"ref": "upstream-sync/v1.111.1"}}
 FEATURE_PR: Final = {"number": 160, "head": {"ref": "sc-581310/sync-watchdog-alerts"}}
 
 
-def stamp(moment: datetime) -> str:
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def run_json(
     run_id: int = 1,
     name: str = RESOLVER,
@@ -52,7 +48,7 @@ def run_json(
         "run_attempt": attempt,
         "head_branch": branch,
         "head_repository": {"full_name": head_repo},
-        "created_at": stamp(created),
+        "created_at": created.isoformat(),
         "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
     }
 
@@ -155,8 +151,12 @@ def test_startup_failure_alerts_a_human_on_the_first_attempt() -> None:
 )
 def test_cancelled_runs_count_as_failures_only_when_a_job_timed_out(annotation: str, retried: bool) -> None:
     github, slack = judge(api(run_json(conclusion="cancelled"), [job_json("cancelled")], annotation))
-    assert github.posts == ([RERUN] if retried else [])
-    assert [f"`{RESOLVE_JOB}` (timed out)" in text for text, _, _ in slack.posts] == ([True] if retried else [])
+    if not retried:
+        assert (github.posts, slack.posts) == ([], [])
+        return
+    assert github.posts == [RERUN]
+    [(text, _, _)] = slack.posts
+    assert f"`{RESOLVE_JOB}` (timed out)" in text
 
 
 @pytest.mark.parametrize("conclusion", ["success", "skipped", "neutral"])
@@ -237,12 +237,8 @@ def test_cli_writes_only_when_not_in_dry_run(tmp_path: Path, dry_run: bool) -> N
     assert f"thread {THREAD} in C1" in result.stdout
 
 
-def pipeline_workflows() -> dict[str, dict[str, object]]:
-    loaded: Final = (yaml.safe_load(path.read_text()) for path in WORKFLOWS.glob("*.y*ml"))
-    return {workflow["name"]: workflow for workflow in loaded if workflow.get("name") in watchdog.PIPELINE}
-
-
 def test_watchdog_triggers_on_every_pipeline_workflow_and_they_all_exist() -> None:
     on: Final = yaml.safe_load((WORKFLOWS / "carto-upstream-sync-watchdog.yml").read_text())[True]
+    names: Final = frozenset(yaml.safe_load(path.read_text()).get("name") for path in WORKFLOWS.glob("*.y*ml"))
     assert frozenset(on["workflow_run"]["workflows"]) == watchdog.PIPELINE
-    assert frozenset(pipeline_workflows()) == watchdog.PIPELINE
+    assert watchdog.PIPELINE <= names

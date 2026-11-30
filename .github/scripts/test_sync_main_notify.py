@@ -21,11 +21,15 @@ echo '{"ok": true, "ts": "1.2"}'
 FAKE_GH: Final = "#!/usr/bin/env bash\nexit 0\n"
 
 
-def step_two_payload(tmp_path: Path, mergeable: str) -> str:
-    for tool, body in (("curl", FAKE_CURL), ("gh", FAKE_GH)):
+def install_fakes(tmp_path: Path, **tools: str) -> None:
+    for tool, body in tools.items():
         path = tmp_path / tool
         path.write_text(body)
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def step_two_payload(tmp_path: Path, mergeable: str) -> str:
+    install_fakes(tmp_path, curl=FAKE_CURL, gh=FAKE_GH)
     script: Final = (
         STEP["run"]
         .replace("${{ github.repository }}", "CartoDB/litellm")
@@ -80,10 +84,7 @@ esac
 
 
 def test_the_pr_step_hands_its_mergeable_status_to_the_slack_step(tmp_path: Path) -> None:
-    for tool, body in (("gh", FAKE_PR_GH), ("sleep", "#!/usr/bin/env bash\n")):
-        path = tmp_path / tool
-        path.write_text(body)
-        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    install_fakes(tmp_path, gh=FAKE_PR_GH, sleep="#!/usr/bin/env bash\n")
     create_pr: Final = JOBS["create-sync-pr"]
     step: Final = next(step for step in create_pr["steps"] if step.get("id") == "conflicts")
     script: Final = (
