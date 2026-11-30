@@ -229,7 +229,7 @@ jobs:
               '{channel: $channel, unfurl_links: false,
                 text: ":warning: LiteLLM upstream sync <\($url)|PR> has failing workflows outside the required list: \($failed). The CI fixer does not handle them, so a human needs to disable, fix or accept them"}' \
               > /tmp/ungated_payload.json
-            RESPONSE=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
+            RESPONSE=$(curl -sS --max-time 30 -X POST https://slack.com/api/chat.postMessage \
               -H "Authorization: Bearer ${SLACK_KEY}" \
               -H "Content-Type: application/json" \
               -d @/tmp/ungated_payload.json || true)
@@ -246,8 +246,9 @@ jobs:
           gh pr comment "${PR_NUMBER}" --repo ${{ github.repository }} \
             --body "Failing workflows outside \`.github/carto-sync-required-workflows.yml\`: ${UNGATED_FAILED}. They do not block sync-ready and the CI fixer ignores them. <!-- ${MARKER} -->"
 
+      # A rerun finds sync-ready already set and skips this step, so a failed ungated alert must not skip it
       - name: Notify Slack - Tests Passed
-        if: steps.check-and-label.outputs.pr-ready == 'true' && steps.check-and-label.outputs.silent-mode != 'true'
+        if: ${{ !cancelled() && steps.check-and-label.outputs.pr-ready == 'true' && steps.check-and-label.outputs.silent-mode != 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.check-and-label.outputs.pr-number }}
@@ -257,8 +258,9 @@ jobs:
         run: |
           set -eu
 
-          # Each channel's thread_ts was stored in the PR comments by its initial notification
-          COMMENTS=$(gh pr view "${PR_NUMBER}" --repo ${{ github.repository }} --json comments --jq '[.comments[].body]' || echo '[]')
+          # Each channel's thread_ts was stored in a PR comment by the main sync's initial notification
+          COMMENTS=$(gh pr view "${PR_NUMBER}" --repo ${{ github.repository }} --json comments \
+            --jq '[.comments[] | select(.author.login == "github-actions") | .body]' || echo '[]')
 
           echo "::group::Posting Step 4 notification to Slack"
 
@@ -352,7 +354,7 @@ jobs:
           fi
 
           post() {
-            curl -sS -X POST https://slack.com/api/chat.postMessage \
+            curl -sS --max-time 30 -X POST https://slack.com/api/chat.postMessage \
               -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
               -H "Content-Type: application/json" \
               -d @"$1" || true

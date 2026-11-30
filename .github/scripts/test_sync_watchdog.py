@@ -269,6 +269,13 @@ def test_a_failing_channel_does_not_stop_the_other_and_fails_the_watchdog(down: 
     assert up not in error
 
 
+def test_no_configured_channel_fails_the_watchdog_instead_of_passing_silently() -> None:
+    github: Final = FakeGitHub(api(run_json(), [job_json("failure")]))
+    _, error = watchdog.watch(github, FakeSlack(), (), REPO, 1)
+    assert github.posts == [RERUN]
+    assert error is not None
+
+
 def test_a_watchdog_crash_still_alerts_a_human_in_every_channel() -> None:
     slack: Final = FakeSlack()
     _, error = watchdog.watch(FakeGitHub({}), slack, CHANNELS, REPO, 1)

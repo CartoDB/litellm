@@ -6,6 +6,7 @@ the job's annotation tells them apart
 """
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -240,6 +241,8 @@ def _post(slack: Slack, channel: str, note: Message, thread: str | None) -> str 
 
 
 def _post_everywhere(slack: Slack, channels: Sequence[str], note: Message, bodies: Sequence[str]) -> str | None:
+    if not channels:
+        return "no Slack channel is configured"
     errors: Final = tuple(
         f"{error} in {channel}"
         for channel in channels
@@ -285,7 +288,7 @@ class SlackWeb:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 body: Final = _fields(json.load(response))
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             return f"{type(error).__name__}: {error}"
         return None if body.get("ok") is True else str(body.get("error", "unknown error"))
 

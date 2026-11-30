@@ -1056,7 +1056,7 @@ jobs:
             for attempt in 1 2 3; do
               echo "[Slack] ${channel} attempt ${attempt}/3..."
 
-              RESPONSE=$(curl -s -X POST https://slack.com/api/chat.postMessage \
+              RESPONSE=$(curl -s --max-time 30 -X POST https://slack.com/api/chat.postMessage \
                 -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
                 -H "Content-Type: application/json" \
                 -d @/tmp/slack_payload_channel.json || true)
