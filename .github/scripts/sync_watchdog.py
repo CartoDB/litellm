@@ -30,7 +30,7 @@ DEFAULT_BRANCH: Final = "carto/main"
 SYNC_BRANCH_PREFIX: Final = "upstream-sync/"
 MAX_ATTEMPTS: Final = 3
 TIMEOUT_ANNOTATION: Final = "has exceeded the maximum execution time"
-THREAD_MARKER: Final = re.compile(r"SLACK_THREAD_TS:([0-9.]+)")
+THREAD_MARKER: Final = "SLACK_THREAD_TS"
 MARKER_AUTHOR: Final = "github-actions[bot]"
 NEEDS_HUMAN: Final = ":rotating_light: *The sync pipeline needs a human.*"
 
@@ -85,7 +85,7 @@ class GitHub(Protocol):
 
 
 class Slack(Protocol):
-    def post(self, text: str, thread_ts: str | None, broadcast: bool) -> str | None: ...
+    def post(self, channel: str, text: str, thread_ts: str | None, broadcast: bool) -> str | None: ...
 
 
 def _fields(data: object) -> Mapping[str, object]:
@@ -181,16 +181,20 @@ def _is_sync_pr(pull: Mapping[str, object], repo: str) -> bool:
     return cast(str, head["ref"]).startswith(SYNC_BRANCH_PREFIX) and _repo_name(head["repo"]) == repo
 
 
-def _thread_ts(github: GitHub, repo: str) -> str | None:
+def _marker_comments(github: GitHub, repo: str) -> tuple[str, ...]:
     pulls: Final = _items(github.get(f"repos/{repo}/pulls?state=open&base={DEFAULT_BRANCH}&per_page=100"))
     number: Final = next((cast(int, pull["number"]) for pull in pulls if _is_sync_pr(pull, repo)), None)
     if number is None:
-        return None
+        return ()
     comments: Final = _items(github.get(f"repos/{repo}/issues/{number}/comments?per_page=100"))
-    bodies: Final = (
+    return tuple(
         cast(str, note["body"]) for note in comments if _fields(note["user"] or {}).get("login") == MARKER_AUTHOR
     )
-    markers: Final = (THREAD_MARKER.search(body) for body in bodies)
+
+
+def thread_ts(bodies: Sequence[str], channels: Sequence[str], channel: str) -> str | None:
+    name: Final = THREAD_MARKER if channel == channels[0] else f"{THREAD_MARKER}_{channel}"
+    markers: Final = (re.search(rf"{name}:([0-9.]+)", body) for body in bodies)
     return next((marker.group(1) for marker in markers if marker), None)
 
 
@@ -211,7 +215,9 @@ def _apply(github: GitHub, repo: str, run: Run, decision: Decision) -> Decision:
     )
 
 
-def handle(github: GitHub, slack: Slack, repo: str, run_id: int) -> tuple[Run, Decision, str | None]:
+def handle(
+    github: GitHub, slack: Slack, channels: Sequence[str], repo: str, run_id: int
+) -> tuple[Run, Decision, str | None]:
     run: Final = parse_run(github.get(f"repos/{repo}/actions/runs/{run_id}"))
     if not in_scope(run, repo):
         where: Final = f"{run.head_repo}:{run.head_branch or 'no branch'}"
@@ -221,25 +227,34 @@ def handle(github: GitHub, slack: Slack, repo: str, run_id: int) -> tuple[Run, D
     note: Final = message(run, final)
     if note is None:
         return run, final, None
-    thread: Final = None if run.name == MAIN_SYNC else _thread_ts(github, repo)
-    return run, final, _post(slack, note, thread)
+    bodies: Final = () if run.name == MAIN_SYNC else _marker_comments(github, repo)
+    return run, final, _post_everywhere(slack, channels, note, bodies)
 
 
-def _post(slack: Slack, note: Message, thread: str | None) -> str | None:
-    error: Final = slack.post(note.text, thread, note.broadcast)
+def _post(slack: Slack, channel: str, note: Message, thread: str | None) -> str | None:
+    error: Final = slack.post(channel, note.text, thread, note.broadcast)
     if error is None or thread is None:
         return error
-    print(f"::warning::Slack rejected the reply in thread {thread} with {error}, so it goes to the channel instead")
-    return slack.post(note.text, None, note.broadcast)
+    print(f"::warning::{channel} rejected the reply in thread {thread} with {error}, so it goes to the channel instead")
+    return slack.post(channel, note.text, None, note.broadcast)
 
 
-def watch(github: GitHub, slack: Slack, repo: str, run_id: int) -> tuple[str, str | None]:
+def _post_everywhere(slack: Slack, channels: Sequence[str], note: Message, bodies: Sequence[str]) -> str | None:
+    errors: Final = tuple(
+        f"{error} in {channel}"
+        for channel in channels
+        if (error := _post(slack, channel, note, thread_ts(bodies, channels, channel)))
+    )
+    return ", ".join(errors) or None
+
+
+def watch(github: GitHub, slack: Slack, channels: Sequence[str], repo: str, run_id: int) -> tuple[str, str | None]:
     try:
-        run, decision, error = handle(github, slack, repo, run_id)
+        run, decision, error = handle(github, slack, channels, repo, run_id)
     except Exception as crash:  # noqa: BLE001  # a crash must still reach a human, whatever raised it
         link: Final = f"<https://github.com/{repo}/actions/runs/{run_id}|run {run_id}>"
         alert: Final = f"{NEEDS_HUMAN} The sync watchdog could not judge {link} ({type(crash).__name__})."
-        alert_error: Final = slack.post(alert, None, True)
+        alert_error: Final = _post_everywhere(slack, channels, Message(alert, broadcast=True), ())
         return f"could not judge run {run_id}, {type(crash).__name__}: {crash}", alert_error or "the watchdog crashed"
     return summary(run, decision), None if error is None else f"Slack post failed with {error}"
 
@@ -258,11 +273,10 @@ class GhCli:
 @dataclass(frozen=True, slots=True)
 class SlackWeb:
     token: str
-    channel: str
 
-    def post(self, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
+    def post(self, channel: str, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
         thread: Final = {"thread_ts": thread_ts, "reply_broadcast": broadcast} if thread_ts else {}
-        payload: Final = {"channel": self.channel, "text": text, "unfurl_links": False, **thread}
+        payload: Final = {"channel": channel, "text": text, "unfurl_links": False, **thread}
         request: Final = urllib.request.Request(
             "https://slack.com/api/chat.postMessage",
             data=json.dumps(payload).encode(),
@@ -278,12 +292,11 @@ class SlackWeb:
 
 @dataclass(frozen=True, slots=True)
 class LogOnlySlack:
-    channel: str
     reason: str
     fails: bool
 
-    def post(self, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
-        where: Final = f"thread {thread_ts} in {self.channel}" if thread_ts else self.channel
+    def post(self, channel: str, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
+        where: Final = f"thread {thread_ts} in {channel}" if thread_ts else channel
         print(f"[{self.reason}] would post to {where} (broadcast={broadcast}): {text}")
         return self.reason if self.fails else None
 
@@ -319,17 +332,17 @@ def main(argv: Sequence[str]) -> int:
     args: Final = parser.parse_args(argv)
     repo: Final = cast(str, args.repo)
     dry_run: Final = cast(bool, args.dry_run)
-    channel: Final = os.environ.get("SLACK_CHANNEL", "")
+    channels: Final = tuple(os.environ.get("SLACK_CHANNELS", "").split())
     token: Final = os.environ.get("SLACK_KEY", "")
     github: Final = DryRunGitHub(GhCli()) if dry_run else GhCli()
     slack: Final = (
-        LogOnlySlack(channel, "dry-run", fails=False)
+        LogOnlySlack("dry-run", fails=False)
         if dry_run
-        else SlackWeb(token, channel)
+        else SlackWeb(token)
         if token
-        else LogOnlySlack(channel, "SLACK_KEY is not configured", fails=True)
+        else LogOnlySlack("SLACK_KEY is not configured", fails=True)
     )
-    line, error = watch(github, slack, repo, cast(int, args.run_id))
+    line, error = watch(github, slack, channels, repo, cast(int, args.run_id))
     print(line)
     summary_path: Final = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:

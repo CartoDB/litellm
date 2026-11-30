@@ -732,7 +732,9 @@ jobs:
       - check-carto-main-sync
       - create-sync-pr
     env:
-      SLACK_CHANNEL_LITELLM: "C0A8J1X86BE"  # carto3-litellm-upstream-sync-weekly-cadence
+      # litellm-fork, then carto3-litellm-upstream-sync-weekly-cadence. The first channel's thread keeps the plain
+      # SLACK_THREAD_TS marker, the others are SLACK_THREAD_TS_<channel>
+      SLACK_CHANNELS: "C0A11FKJHDK C0A8J1X86BE"
       DOCS_URL: "https://cartodb.getoutline.com/doc/ci-litellm-fork-pMyvwMTU3l"
     steps:
       - name: Send Slack notification
@@ -967,7 +969,6 @@ jobs:
           # Build Block Kit payload with colored sidebar
           cat > /tmp/slack_payload.json << EOF
           {
-            "channel": "${SLACK_CHANNEL_LITELLM}",
             "unfurl_links": false,
             "unfurl_media": false,
             "attachments": [
@@ -1045,50 +1046,58 @@ jobs:
             exit 1
           fi
 
-          # Send to Slack with retry logic
-          SUCCESS=false
-          THREAD_TS=""
-          for attempt in 1 2 3; do
-            echo "[Slack] Attempt ${attempt}/3..."
+          # Send to every channel with retry logic, so one channel failing never skips the others
+          read -ra CHANNELS <<< "${SLACK_CHANNELS}"
+          MARKERS=""
+          FAILED_CHANNELS=""
+          for channel in "${CHANNELS[@]}"; do
+            jq --arg channel "${channel}" '. + {channel: $channel}' /tmp/slack_payload.json > /tmp/slack_payload_channel.json
+            THREAD_TS=""
+            for attempt in 1 2 3; do
+              echo "[Slack] ${channel} attempt ${attempt}/3..."
 
-            RESPONSE=$(curl -s -X POST https://slack.com/api/chat.postMessage \
-              -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
-              -H "Content-Type: application/json" \
-              -d @/tmp/slack_payload.json)
+              RESPONSE=$(curl -s -X POST https://slack.com/api/chat.postMessage \
+                -H "Authorization: Bearer ${{ secrets.SLACK_KEY }}" \
+                -H "Content-Type: application/json" \
+                -d @/tmp/slack_payload_channel.json || true)
 
-            if echo "$RESPONSE" | jq -e '.ok == true' > /dev/null 2>&1; then
-              THREAD_TS=$(echo "$RESPONSE" | jq -r '.ts')
-              echo "thread_ts=${THREAD_TS}" >> $GITHUB_OUTPUT
-              echo "✅ [Slack] Notification sent (ts: ${THREAD_TS})"
-              SUCCESS=true
-              break
+              if jq -e '.ok == true' <<< "${RESPONSE}" > /dev/null 2>&1; then
+                THREAD_TS=$(jq -r '.ts' <<< "${RESPONSE}")
+                echo "✅ [Slack] Notification sent to ${channel} (ts: ${THREAD_TS})"
+                break
+              fi
+              echo "⚠️ [Slack] ${channel} API error: $(jq -r '.error // "unknown"' <<< "${RESPONSE}" 2>/dev/null)"
+
+              if [[ ${attempt} -lt 3 ]]; then
+                echo "[Slack] Retrying in 5 seconds..."
+                sleep 5
+              fi
+            done
+
+            if [[ -z "${THREAD_TS}" ]]; then
+              FAILED_CHANNELS="${FAILED_CHANNELS} ${channel}"
+            elif [[ "${channel}" == "${CHANNELS[0]}" ]]; then
+              MARKERS="${MARKERS}<!-- SLACK_THREAD_TS:${THREAD_TS} -->"
             else
-              ERROR=$(echo "$RESPONSE" | jq -r '.error // "unknown"')
-              echo "⚠️ [Slack] API error: ${ERROR}"
-            fi
-
-            if [ $attempt -lt 3 ]; then
-              echo "[Slack] Retrying in 5 seconds..."
-              sleep 5
+              MARKERS="${MARKERS}<!-- SLACK_THREAD_TS_${channel}:${THREAD_TS} -->"
             fi
           done
 
-          if [ "$SUCCESS" = "false" ]; then
-            echo "::error::Failed to send Slack notification after 3 attempts"
-            echo "::endgroup::"
-            exit 1
-          fi
-
           echo "::endgroup::"
 
-          # Store thread_ts in PR comment for future notifications to reply in thread
-          if [[ -n "${PR_NUMBER}" && -n "${THREAD_TS}" ]]; then
+          # Store each channel's thread_ts in one PR comment for future notifications to reply in thread
+          if [[ -n "${PR_NUMBER}" && -n "${MARKERS}" ]]; then
             echo "::group::Storing thread_ts for future replies"
 
             gh pr comment "${PR_NUMBER}" \
               --repo ${{ github.repository }} \
-              --body "<!-- SLACK_THREAD_TS:${THREAD_TS} -->"
+              --body "${MARKERS}"
 
             echo "✅ Stored thread_ts in PR #${PR_NUMBER}"
             echo "::endgroup::"
+          fi
+
+          if [[ -n "${FAILED_CHANNELS}" ]]; then
+            echo "::error::Failed to send Slack notification to${FAILED_CHANNELS} after 3 attempts"
+            exit 1
           fi

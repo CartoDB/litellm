@@ -35,7 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SLACK_CHANNEL: "C0A8J1X86BE"  # carto3-litellm-upstream-sync-weekly-cadence
+  # litellm-fork, then carto3-litellm-upstream-sync-weekly-cadence. The first channel's thread keeps the plain
+  # SLACK_THREAD_TS marker, the others are SLACK_THREAD_TS_<channel>
+  SLACK_CHANNELS: "C0A11FKJHDK C0A8J1X86BE"
 
 jobs:
   watchdog:

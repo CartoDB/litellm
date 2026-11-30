@@ -19,12 +19,17 @@ WORKFLOWS: Final = Path(__file__).parents[1] / "workflows"
 REPO: Final = "CartoDB/litellm"
 RESOLVER: Final = "CARTO Upstream Sync - Conflict Resolver"
 RESOLVE_JOB: Final = "Claude Code Conflict Resolution"
+FORK: Final = "C1"
+CADENCE: Final = "C2"
+CHANNELS: Final = (FORK, CADENCE)
 THREAD: Final = "1796041255.327189"
+CADENCE_THREAD: Final = "1796050000.000100"
 # GitHub-owned annotation texts, copied from job 141844740875 (run 46417738041, a timeout) and
 # job 116214772697 (run 38671265632, a person's cancel) on 2026-11-30
 TIMEOUT: Final = "The job has exceeded the maximum execution time of 1h30m0s"
 PERSON_CANCEL: Final = "The run was canceled by @mateo-di."
 SYNC_PR: Final = {"number": 158, "head": {"ref": "upstream-sync/v1.111.1", "repo": {"full_name": REPO}}}
+FORK_ONLY_SYNC_PR: Final = {"number": 157, "head": {"ref": "upstream-sync/v1.110.1", "repo": {"full_name": REPO}}}
 FEATURE_PR: Final = {"number": 160, "head": {"ref": "sc-581310/sync-watchdog-alerts", "repo": {"full_name": REPO}}}
 FORK_SYNC_PR: Final = {
     "number": 161,
@@ -74,11 +79,23 @@ class FakeGitHub:
 class FakeSlack:
     thread_error: str | None = None
     channel_error: str | None = None
-    posts: list[tuple[str, str | None, bool]] = field(default_factory=list)
+    down: str = ""
+    posts: list[tuple[str, str, str | None, bool]] = field(default_factory=list)
 
-    def post(self, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
-        self.posts.append((text, thread_ts, broadcast))
+    def post(self, channel: str, text: str, thread_ts: str | None, broadcast: bool) -> str | None:
+        self.posts.append((channel, text, thread_ts, broadcast))
+        if channel == self.down:
+            return "not_in_channel"
         return self.thread_error if thread_ts else self.channel_error
+
+    def threads(self) -> list[tuple[str, str | None]]:
+        return [(channel, thread) for channel, _, thread, _ in self.posts]
+
+    def texts(self) -> set[str]:
+        return {text for _, text, _, _ in self.posts}
+
+    def broadcasts(self) -> set[bool]:
+        return {broadcast for _, _, _, broadcast in self.posts}
 
 
 def api(
@@ -94,6 +111,12 @@ def api(
         f"repos/{REPO}/issues/158/comments?per_page=100": [
             {"user": {"login": "someone"}, "body": "<!-- SLACK_THREAD_TS:1111.2222 -->"},
             {"user": {"login": "github-actions[bot]"}, "body": "Resolver started"},
+            {
+                "user": {"login": "github-actions[bot]"},
+                "body": f"<!-- SLACK_THREAD_TS:{THREAD} --><!-- SLACK_THREAD_TS_{CADENCE}:{CADENCE_THREAD} -->",
+            },
+        ],
+        f"repos/{REPO}/issues/157/comments?per_page=100": [
             {"user": {"login": "github-actions[bot]"}, "body": f"<!-- SLACK_THREAD_TS:{THREAD} -->"},
         ],
         f"repos/{REPO}/issues/161/comments?per_page=100": [
@@ -113,7 +136,7 @@ def judge(
 ) -> tuple[FakeGitHub, FakeSlack]:
     github: Final = FakeGitHub(responses, failing_posts or {})
     slack: Final = FakeSlack()
-    watchdog.handle(github, slack, REPO, 1)
+    watchdog.handle(github, slack, CHANNELS, REPO, 1)
     return github, slack
 
 
@@ -121,11 +144,12 @@ RERUN: Final = f"repos/{REPO}/actions/runs/1/rerun"
 
 
 @pytest.mark.parametrize("attempt", [1, 2])
-def test_failure_with_budget_left_is_rerun_and_noted_in_the_pr_thread(attempt: int) -> None:
+def test_failure_with_budget_left_is_rerun_and_noted_in_each_channels_pr_thread(attempt: int) -> None:
     github, slack = judge(api(run_json(attempt=attempt), [job_json("failure")]))
     assert github.posts == [RERUN]
-    [(text, thread, broadcast)] = slack.posts
-    assert (thread, broadcast) == (THREAD, False)
+    assert slack.threads() == [(FORK, THREAD), (CADENCE, CADENCE_THREAD)]
+    assert slack.broadcasts() == {False}
+    [text] = slack.texts()
     assert f"`{RESOLVE_JOB}`" in text
     assert f"attempt {attempt + 1} of 3" in text
     assert "needs a human" not in text
@@ -134,8 +158,9 @@ def test_failure_with_budget_left_is_rerun_and_noted_in_the_pr_thread(attempt: i
 def test_third_failed_attempt_alerts_a_human_in_the_channel_without_rerunning() -> None:
     github, slack = judge(api(run_json(attempt=3), [job_json("failure")]))
     assert github.posts == []
-    [(text, thread, broadcast)] = slack.posts
-    assert (thread, broadcast) == (THREAD, True)
+    assert slack.threads() == [(FORK, THREAD), (CADENCE, CADENCE_THREAD)]
+    assert slack.broadcasts() == {True}
+    [text] = slack.texts()
     assert "needs a human" in text
     assert f"https://github.com/{REPO}/actions/runs/1" in text
     assert f"`{RESOLVE_JOB}`" in text
@@ -144,8 +169,8 @@ def test_third_failed_attempt_alerts_a_human_in_the_channel_without_rerunning() 
 def test_startup_failure_alerts_a_human_on_the_first_attempt() -> None:
     github, slack = judge(api(run_json(conclusion="startup_failure"), []))
     assert github.posts == []
-    [(text, _, broadcast)] = slack.posts
-    assert broadcast
+    assert slack.broadcasts() == {True}
+    [text] = slack.texts()
     assert "needs a human" in text
 
 
@@ -172,7 +197,7 @@ def test_cancelled_runs_count_as_failures_only_when_a_job_timed_out(
         assert (github.posts, slack.posts) == ([], [])
         return
     assert github.posts == [RERUN]
-    [(text, _, _)] = slack.posts
+    [text] = slack.texts()
     assert f"`{RESOLVE_JOB}` (timed out)" in text
 
 
@@ -199,15 +224,19 @@ def test_runs_outside_the_sync_pipeline_are_ignored(branch: str, head_repo: str)
 )
 def test_notices_without_a_sync_pr_thread_go_to_the_channel(name: str, pulls: Sequence[Mapping[str, object]]) -> None:
     _, slack = judge(api(run_json(name=name), [job_json("failure")], pulls=pulls))
-    [(_, thread, _)] = slack.posts
-    assert thread is None
+    assert slack.threads() == [(FORK, None), (CADENCE, None)]
+
+
+def test_a_pr_with_only_a_fork_thread_gets_a_top_level_post_in_the_cadence_channel() -> None:
+    _, slack = judge(api(run_json(), [job_json("failure")], pulls=(FORK_ONLY_SYNC_PR,)))
+    assert slack.threads() == [(FORK, THREAD), (CADENCE, None)]
 
 
 def test_a_rejected_rerun_alerts_a_human() -> None:
     github, slack = judge(api(run_json(), [job_json("failure")]), failing_posts={RERUN: "HTTP 403"})
     assert github.posts == [RERUN]
-    [(text, _, broadcast)] = slack.posts
-    assert broadcast
+    assert slack.broadcasts() == {True}
+    [text] = slack.texts()
     assert "needs a human" in text
     assert "HTTP 403" in text
 
@@ -216,26 +245,36 @@ def test_a_rejected_rerun_alerts_a_human() -> None:
 # invalid_thread_ts (docs.slack.dev/reference/methods/chat.postMessage, checked 2026-11-30)
 def test_a_rejected_thread_reply_goes_to_the_channel_instead() -> None:
     slack: Final = FakeSlack(thread_error="invalid_thread_ts")
-    _, error = watchdog.watch(FakeGitHub(api(run_json(), [job_json("failure")])), slack, REPO, 1)
-    [(first, first_thread, _), (second, second_thread, _)] = slack.posts
-    assert (first_thread, second_thread) == (THREAD, None)
-    assert first == second
+    _, error = watchdog.watch(FakeGitHub(api(run_json(), [job_json("failure")])), slack, CHANNELS, REPO, 1)
+    assert slack.threads() == [(FORK, THREAD), (FORK, None), (CADENCE, CADENCE_THREAD), (CADENCE, None)]
+    assert len(slack.texts()) == 1
     assert error is None
 
 
 def test_a_slack_post_that_fails_fails_the_watchdog() -> None:
     slack: Final = FakeSlack(channel_error="channel_not_found")
     responses: Final = api(run_json(name="CARTO - Upstream Sync"), [job_json("failure")])
-    _, error = watchdog.watch(FakeGitHub(responses), slack, REPO, 1)
+    _, error = watchdog.watch(FakeGitHub(responses), slack, CHANNELS, REPO, 1)
     assert error is not None
     assert "channel_not_found" in error
 
 
-def test_a_watchdog_crash_still_alerts_a_human_in_the_channel() -> None:
+@pytest.mark.parametrize(("down", "up", "up_thread"), [(FORK, CADENCE, CADENCE_THREAD), (CADENCE, FORK, THREAD)])
+def test_a_failing_channel_does_not_stop_the_other_and_fails_the_watchdog(down: str, up: str, up_thread: str) -> None:
+    slack: Final = FakeSlack(down=down)
+    _, error = watchdog.watch(FakeGitHub(api(run_json(), [job_json("failure")])), slack, CHANNELS, REPO, 1)
+    assert (up, up_thread) in slack.threads()
+    assert error is not None
+    assert f"not_in_channel in {down}" in error
+    assert up not in error
+
+
+def test_a_watchdog_crash_still_alerts_a_human_in_every_channel() -> None:
     slack: Final = FakeSlack()
-    _, error = watchdog.watch(FakeGitHub({}), slack, REPO, 1)
-    [(text, thread, broadcast)] = slack.posts
-    assert (thread, broadcast) == (None, True)
+    _, error = watchdog.watch(FakeGitHub({}), slack, CHANNELS, REPO, 1)
+    assert slack.threads() == [(FORK, None), (CADENCE, None)]
+    assert slack.broadcasts() == {True}
+    [text] = slack.texts()
     assert "needs a human" in text
     assert f"https://github.com/{REPO}/actions/runs/1" in text
     assert error is not None
@@ -262,7 +301,7 @@ def test_cli_writes_only_outside_dry_run_and_fails_without_a_slack_key(tmp_path:
         "FAKE_API": str(tmp_path / "api.json"),
         "POST_LOG": str(tmp_path / "posts"),
         "SLACK_KEY": "",
-        "SLACK_CHANNEL": "C1",
+        "SLACK_CHANNELS": f"{FORK} {CADENCE}",
     }
     script: Final = str(Path(__file__).parent / "sync_watchdog.py")
     args: Final = [sys.executable, script, "--repo", REPO, "--run-id", "1", *(["--dry-run"] if dry_run else [])]
@@ -270,7 +309,8 @@ def test_cli_writes_only_outside_dry_run_and_fails_without_a_slack_key(tmp_path:
     posts: Final = (tmp_path / "posts").read_text().split() if (tmp_path / "posts").exists() else []
     assert posts == ([] if dry_run else [RERUN])
     assert "rerun as attempt 2 of 3" in result.stdout
-    assert f"thread {THREAD} in C1" in result.stdout
+    assert f"thread {THREAD} in {FORK}" in result.stdout
+    assert f"thread {CADENCE_THREAD} in {CADENCE}" in result.stdout
     assert result.returncode == (0 if dry_run else 1)
     assert ("SLACK_KEY" in result.stdout) is not dry_run
 
