@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SLACK_CHANNEL: "C0A11FKJHDK"  # litellm-fork changelog
+  SLACK_CHANNEL: "C0A8J1X86BE"  # carto3-litellm-upstream-sync-weekly-cadence
 
 jobs:
   watchdog:

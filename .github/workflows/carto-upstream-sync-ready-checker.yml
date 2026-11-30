@@ -30,7 +30,7 @@ permissions:
   pull-requests: write  # Need write to add labels
 
 env:
-  SLACK_CHANNEL_LITELLM: "C0A11FKJHDK"  # litellm-fork changelog
+  SLACK_CHANNEL_LITELLM: "C0A8J1X86BE"  # carto3-litellm-upstream-sync-weekly-cadence
   DOCS_URL: "https://cartodb.getoutline.com/doc/ci-litellm-fork-pMyvwMTU3l"
 
 jobs:
