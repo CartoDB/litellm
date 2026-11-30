@@ -719,6 +719,17 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
+      # Installation tokens expire after 1 hour, shorter than this job's timeout, so writes after the Claude step use a fresh one
+      - name: Mint carto-litellm-sync token for post-Claude writes
+        id: app-token-post
+        if: always()
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.LITELLM_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LITELLM_SYNC_APP_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: write
+
       - name: Cleanup GCP credentials
         if: always()
         run: rm -f /tmp/gcp-sa.json
@@ -744,7 +755,7 @@ jobs:
       - name: Comment on PR - Result
         if: always()
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token-post.outputs.token }}
         run: |
           PR_NUMBER="${{ needs.check-ci-status.outputs.pr-number }}"
 
