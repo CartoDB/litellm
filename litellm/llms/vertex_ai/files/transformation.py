@@ -10,7 +10,13 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from functools import partial
 from types import MappingProxyType
-from typing import IO, Any, Final, TypedDict
+from typing import (
+    IO,
+    Any,
+    Final,
+    TypedDict,
+    cast,  # noqa: TID251  # validate_environment takes an untyped params dict
+)
 from urllib.parse import quote, unquote
 
 import httpx
@@ -92,6 +98,7 @@ from litellm.types.utils import (
 from litellm.utils import get_non_default_completion_params, get_optional_params
 
 from ..common_utils import VertexAIError
+from ..credentials_source import reject_empty_vertex_credentials
 from ..vertex_llm_base import VertexBase
 
 _GCP_LABEL_VALUE_MAX_LEN: Final = 63
@@ -1150,6 +1157,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         api_base: str | None = None,
     ) -> dict:
         if not api_key:
+            reject_empty_vertex_credentials(cast(Mapping[str, object], litellm_params))  # cast-ok: untyped call params
             api_key, _ = self.get_access_token(
                 credentials=litellm_params.get("vertex_credentials"),
                 project_id=litellm_params.get("vertex_project"),

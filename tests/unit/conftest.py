@@ -589,6 +589,21 @@ async def drained_logging_worker() -> None:
     await asyncio.wait_for(GLOBAL_LOGGING_WORKER.clear_queue(), timeout=10)
 
 
+@pytest.fixture
+def ambient_google_credentials_refused(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    from unittest.mock import patch
+
+    refusal: Final = "ambient Google credentials requested"
+    for name in ("VERTEXAI_CREDENTIALS", "VERTEX_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
+        monkeypatch.delenv(name, raising=False)
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError(refusal)
+
+    with patch("google.auth.default", refuse):
+        yield refusal
+
+
 def pytest_sessionfinish() -> None:
     for name in MODULE_LEVEL_CLIENTS:
         _close_handler_if_needed(litellm.__dict__.pop(name, None))

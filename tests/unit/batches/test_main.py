@@ -1407,3 +1407,75 @@ def test_retrieve__gemini_routes_to_base_http_handler_with_gemini_config(seams):
     forwarded = seams.base_http.retrieve_batch.call_args.kwargs
     assert type(forwarded["provider_config"]).__name__ == "GeminiBatchesConfig"
     assert forwarded["batch_id"] == "la6"
+
+
+_VERTEX_BATCH_OPERATIONS: Final = ("create", "retrieve", "list", "cancel")
+_EMPTY_VERTEX_CREDENTIALS: Final = (
+    pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+    pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+)
+
+
+def _vertex_batch_operation(operation: str, credentials: Mapping[str, object]) -> object:
+    target: Final = {
+        "custom_llm_provider": "vertex_ai",
+        "vertex_project": "sc-597314-project",
+        "vertex_location": "us-central1",
+        **credentials,
+    }
+    if operation == "create":
+        return litellm.create_batch(
+            completion_window="24h",
+            endpoint="/v1/chat/completions",
+            input_file_id="gs://sc-597314-bucket/input.jsonl",
+            **target,
+        )
+    if operation == "retrieve":
+        return litellm.retrieve_batch(batch_id="123", **target)
+    if operation == "list":
+        return litellm.list_batches(**target)
+    return litellm.cancel_batch(batch_id="123", **target)
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize("operation", _VERTEX_BATCH_OPERATIONS)
+@pytest.mark.parametrize(("credentials", "empty_key"), _EMPTY_VERTEX_CREDENTIALS)
+def test_vertex_batch_operation_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
+    operation: str, credentials: Mapping[str, object], empty_key: str
+) -> None:
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        _vertex_batch_operation(operation, credentials)
+
+
+@pytest.mark.parametrize("operation", _VERTEX_BATCH_OPERATIONS)
+def test_vertex_batch_operation_without_credentials_still_uses_ambient_credentials(
+    operation: str, ambient_google_credentials_refused: str
+) -> None:
+    with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
+        _vertex_batch_operation(operation, {})
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize("empty", [{}, ""], ids=["empty_object", "empty_string"])
+def test_routed_vertex_batch_with_empty_vertex_ai_credentials_fails_instead_of_using_ambient_credentials(
+    empty: object,
+) -> None:
+    router: Final = litellm.Router(
+        model_list=[
+            {
+                "model_name": "vertex-batch",
+                "litellm_params": {
+                    "model": "vertex_ai/gemini-2.5-flash",
+                    "vertex_project": "sc-597314-project",
+                    "vertex_location": "us-central1",
+                    "vertex_ai_credentials": empty,
+                },
+                "model_info": {"id": "sc-597314-vertex-batch"},
+            }
+        ]
+    )
+    credentials: Final = router.registry().credentials("sc-597314-vertex-batch", form="with_provider")
+    assert credentials is not None
+
+    with pytest.raises(ValueError, match="The `vertex_ai_credentials` value is empty"):
+        litellm.list_batches(**{key: value for key, value in credentials.items() if key != "model"})

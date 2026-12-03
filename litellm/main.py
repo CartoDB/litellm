@@ -308,6 +308,7 @@ from .llms.sagemaker.chat.handler import SagemakerChatHandler
 from .llms.sagemaker.completion.handler import SagemakerLLM
 from .llms.sap.chat.handler import GenAIHubOrchestration
 from .llms.vertex_ai import vertex_ai_non_gemini
+from .llms.vertex_ai.credentials_source import reject_empty_vertex_credentials
 from .llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import VertexLLM
 from .llms.vertex_ai.gemini_embeddings.batch_embed_content_handler import (
     GoogleBatchEmbeddings,
@@ -3894,6 +3895,7 @@ def _complete_vertex_ai_beta(
         or litellm.vertex_location
         or get_secret("VERTEXAI_LOCATION")
     )
+    reject_empty_vertex_credentials(cast(Mapping[str, object], optional_params))  # cast-ok: untyped call params
     vertex_credentials: Final = (
         optional_params.pop("vertex_credentials", None)
         or optional_params.pop("vertex_ai_credentials", None)
@@ -3961,6 +3963,7 @@ def _complete_vertex_ai(ctx: CompletionDispatchContext) -> _CompletionDispatchRe
         or litellm.vertex_location
         or get_secret("VERTEXAI_LOCATION")
     )
+    reject_empty_vertex_credentials(cast(Mapping[str, object], optional_params))  # cast-ok: untyped call params
     vertex_credentials: Final = (
         optional_params.pop("vertex_credentials", None)
         or optional_params.pop("vertex_ai_credentials", None)
@@ -7439,6 +7442,7 @@ def embedding(
                 or get_secret_str("VERTEXAI_LOCATION")
                 or get_secret_str("VERTEX_LOCATION")
             )
+            reject_empty_vertex_credentials(cast(Mapping[str, object], optional_params))  # cast-ok: untyped call params
             vertex_credentials: Final = (
                 optional_params.pop("vertex_credentials", None)
                 or optional_params.pop("vertex_ai_credentials", None)

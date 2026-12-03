@@ -1229,3 +1229,36 @@ def test_beta_detection_preserves_unrecognized_thinking(thinking: object) -> Non
 
     assert params["thinking"] == thinking
     assert ANTHROPIC_THINKING_DISPLAY_UPDATES_BETA_HEADER not in headers.get("anthropic-beta", "").split(",")
+
+
+async def _vertex_claude_messages(credentials: Mapping[str, object]) -> object:
+    return await litellm.anthropic.messages.acreate(
+        model="vertex_ai/claude-sonnet-4-5",
+        messages=[{"role": "user", "content": "hi"}],
+        max_tokens=16,
+        vertex_project="sc-597314-project",
+        vertex_location="us-east5",
+        **credentials,
+    )
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize(
+    ("credentials", "empty_key"),
+    [
+        pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    ],
+)
+async def test_vertex_claude_messages_with_explicitly_empty_credentials_fail_instead_of_using_ambient_credentials(
+    credentials: Mapping[str, object], empty_key: str
+) -> None:
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        await _vertex_claude_messages(credentials)
+
+
+async def test_vertex_claude_messages_without_credentials_still_use_ambient_credentials(
+    ambient_google_credentials_refused: str,
+) -> None:
+    with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
+        await _vertex_claude_messages({})

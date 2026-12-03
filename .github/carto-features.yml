@@ -223,3 +223,47 @@ features:
     verification:
       - pattern: "- carto/main"
         file: .github/workflows/image-scan.yml
+
+  - name: "Vertex Explicitly Empty Credentials Fail Instead Of Using Default Credentials"
+    source_prs: []
+    description: "Upstream resolves Vertex credentials with `or` chains, so vertex_credentials or vertex_ai_credentials set to {} or \"\" fell through to the proxy's own Application Default Credentials (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty' before each such chain in the listed source files, and before native ocr/aocr, whose Rust resolver treats an empty value as unset. An empty key fails even beside a configured one. CredentialLiteLLMParams declares vertex_ai_credentials so routed file and batch calls keep an empty alias. None and a missing key still keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the tests in the listed test files fail if a sync drops one. Not covered: the /vertex_ai/* pass-through router and the standalone Rust gateway. Candidate for upstreaming."
+    files:
+      - litellm/llms/vertex_ai/credentials_source.py
+      - litellm/llms/vertex_ai/vertex_llm_base.py
+      - litellm/llms/vertex_ai/files/transformation.py
+      - litellm/main.py
+      - litellm/batches/main.py
+      - litellm/fine_tuning/main.py
+      - litellm/realtime_api/main.py
+      - litellm/ocr/dispatch.py
+      - litellm/types/router.py
+      - tests/unit/conftest.py
+      - tests/unit/test_main.py
+      - tests/unit/llms/vertex_ai/test_vertex_llm_base.py
+      - tests/unit/llms/vertex_ai/files/test_vertex_ai_files_transformation.py
+      - tests/unit/llms/vertex_ai/vertex_ai_partner_models/anthropic/test_vertex_ai_partner_models_anthropic_messages_config.py
+      - tests/unit/batches/test_main.py
+      - tests/unit/fine_tuning/test_main.py
+      - tests/unit/realtime_api/test_main.py
+      - tests/unit/ocr/test_dispatch.py
+    verification:
+      - pattern: "def reject_empty_vertex_credentials("
+        file: litellm/llms/vertex_ai/credentials_source.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/main.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/llms/vertex_ai/vertex_llm_base.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/llms/vertex_ai/files/transformation.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/realtime_api/main.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/batches/main.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/fine_tuning/main.py
+      - pattern: "reject_empty_vertex_credentials("
+        file: litellm/ocr/dispatch.py
+      - pattern: "vertex_ai_credentials: str | Mapping"
+        file: litellm/types/router.py
+      - pattern: "def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials("
+        file: tests/unit/test_main.py
