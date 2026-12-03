@@ -223,3 +223,58 @@ features:
     verification:
       - pattern: "- carto/main"
         file: .github/workflows/image-scan.yml
+
+  - name: "Object-Valued Vertex Credentials Encrypted At Rest"
+    source_prs: []
+    description: "Upstream encrypts only string values in a stored deployment's litellm_params, so a Vertex service-account key sent to /model/new as a JSON object (workspace-api's BYO Vertex payload) was stored in LiteLLM_ProxyModelTable as a plain object (sc-597315). encode_litellm_param serializes a Mapping under vertex_credentials or vertex_ai_credentials as 'litellm_json::<json>' before encrypt_value_helper on every model write path: add_model_to_db (also used by master-key rotation), update_db_model, update_model and ModelRepository._encrypt_litellm_params. decode_litellm_param parses it back after decryption on every read path: _decrypted_litellm_params, ProxyConfig._resolve_db_litellm_param and ModelRepository._decrypt_litellm_params. Rows stored as plain objects before this change still load, and any re-save encrypts them. An image without decode_litellm_param reads the prefixed string as a credentials file path, so rolling back past this change needs a provider re-save. The greps only prove each file keeps its call; the TestVertexCredentialObjectIsEncryptedAtRest tests and the listed test functions fail if a sync drops any call."
+    files:
+      - litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - litellm/proxy/management_endpoints/model_management_endpoints.py
+      - litellm/proxy/proxy_server.py
+      - litellm/repositories/model_repository.py
+      - tests/unit/proxy/management_endpoints/test_model_management_endpoints.py
+      - tests/unit/proxy/proxy_server/test_proxy_config.py
+      - tests/unit/repositories/test_repositories.py
+    verification:
+      - pattern: 'ENCRYPTED_JSON_PREFIX: Final = "litellm_json::"'
+        file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - pattern: "def encode_litellm_param("
+        file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - pattern: "def decode_litellm_param("
+        file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - pattern: "isinstance(encoded_value := encode_litellm_param(k, v), str)"
+        file: litellm/proxy/management_endpoints/model_management_endpoints.py
+      - pattern: "else encrypt_value_helper(encode_litellm_param(k, v))"
+        file: litellm/proxy/management_endpoints/model_management_endpoints.py
+      - pattern: "else encrypt_value_helper(value=encode_litellm_param(k, v))"
+        file: litellm/proxy/management_endpoints/model_management_endpoints.py
+      - pattern: "decode_litellm_param("
+        file: litellm/proxy/management_endpoints/model_management_endpoints.py
+      - pattern: "decrypted_value: Final = decode_litellm_param("
+        file: litellm/proxy/proxy_server.py
+      - pattern: "isinstance(value := encode_litellm_param(key, raw_value), str)"
+        file: litellm/repositories/model_repository.py
+      - pattern: "decode_litellm_param("
+        file: litellm/repositories/model_repository.py
+      - pattern: "class TestVertexCredentialObjectIsEncryptedAtRest"
+        file: tests/unit/proxy/management_endpoints/test_model_management_endpoints.py
+      - pattern: "def test_ProxyConfig_decrypt_model_list_from_db_loads_a_vertex_key_object_stored_in_clear_before_encryption("
+        file: tests/unit/proxy/proxy_server/test_proxy_config.py
+      - pattern: "async def test_create_model_stores_a_vertex_key_object_as_ciphertext_and_reads_it_back("
+        file: tests/unit/repositories/test_repositories.py
+
+  - name: "Credential Values Kept Out Of Proxy Debug Logs"
+    source_prs: []
+    description: "Upstream's encrypt_value_helper debug line printed a non-string value in full, and ProxyConfig._update_llm_router logged the whole decrypted _model_list before building the router, so with LITELLM_LOG=DEBUG a stored Vertex service-account object reached the logs (sc-597315). The helper now logs only the value's type, and the _model_list debug line is removed. grep cannot prove a line is absent, so the router-load half is guarded only by test_ProxyConfig__update_llm_router_does_not_log_the_credentials_it_loads, which fails if a sync brings the line back."
+    files:
+      - litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - litellm/proxy/proxy_server.py
+      - tests/unit/proxy/common_utils/test_encrypt_decrypt_utils.py
+      - tests/unit/proxy/proxy_server/test_proxy_config.py
+    verification:
+      - pattern: 'Value must be a string", type(value)$'
+        file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
+      - pattern: "def test_non_string_value_log_omits_the_value("
+        file: tests/unit/proxy/common_utils/test_encrypt_decrypt_utils.py
+      - pattern: "async def test_ProxyConfig__update_llm_router_does_not_log_the_credentials_it_loads("
+        file: tests/unit/proxy/proxy_server/test_proxy_config.py
