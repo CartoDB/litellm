@@ -263,7 +263,7 @@ features:
         file: litellm/fine_tuning/main.py
       - pattern: "reject_empty_vertex_credentials(kwargs)"
         file: litellm/ocr/dispatch.py
-      - pattern: "vertex_ai_credentials: str | dict"
+      - pattern: "vertex_ai_credentials: str | Mapping"
         file: litellm/types/router.py
       - pattern: "def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials("
         file: tests/unit/test_main.py
