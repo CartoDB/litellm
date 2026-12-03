@@ -10065,6 +10065,109 @@ class TestAddModelToDbBlocked:
         assert "blocked" not in kwargs["data"]
 
 
+_VERTEX_SERVICE_ACCOUNT: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "type": "service_account",
+        "project_id": "byo-project",
+        "private_key_id": "byo-key-id",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nBYO-DUMMY-NOT-A-REAL-KEY\n-----END PRIVATE KEY-----\n",
+        "client_email": "byo-sa@byo-project.iam.gserviceaccount.com",
+    }
+)
+
+
+def _byo_vertex_deployment() -> Deployment:
+    return Deployment(
+        model_name="byo-vertex",
+        litellm_params=LiteLLM_Params(
+            model="vertex_ai/gemini-2.5-flash",
+            vertex_project="byo-project",
+            vertex_credentials=dict(_VERTEX_SERVICE_ACCOUNT),
+        ),
+        model_info=ModelInfo(id="byo-vertex-0"),
+    )
+
+
+def _service_account_fields_in_clear(stored_params: Mapping[str, object]) -> list[str]:
+    stored_text: Final = json.dumps(stored_params)
+    return [field for field, value in _VERTEX_SERVICE_ACCOUNT.items() if json.dumps(value) in stored_text]
+
+
+def _vertex_credentials_the_proxy_loads(stored_params: Mapping[str, object]) -> object:
+    from litellm.proxy.proxy_server import ProxyConfig
+
+    row: Final = SimpleNamespace(
+        model_id="byo-vertex-0",
+        model_name="byo-vertex",
+        model_info={"id": "byo-vertex-0"},
+        litellm_params=dict(stored_params),
+        blocked=False,
+    )
+    (loaded,) = ProxyConfig().decrypt_model_list_from_db(new_models=[row])
+    return loaded["litellm_params"]["vertex_credentials"]
+
+
+class TestVertexCredentialObjectIsEncryptedAtRest:
+    """A Vertex service-account key sent as a JSON object is stored as ciphertext, like every string credential,
+    and the proxy loads it back as the same object."""
+
+    @pytest.mark.asyncio
+    async def test_model_new_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(self, monkeypatch):
+        from litellm.proxy.management_endpoints.model_management_endpoints import add_model_to_db
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
+        mock_prisma = MagicMock()
+        mock_prisma.db.litellm_proxymodeltable.create = AsyncMock(return_value=MagicMock())
+
+        await add_model_to_db(
+            model_params=_byo_vertex_deployment(),
+            user_api_key_dict=UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN),
+            prisma_client=mock_prisma,
+        )
+
+        stored: Final = json.loads(mock_prisma.db.litellm_proxymodeltable.create.call_args.kwargs["data"]["litellm_params"])
+        assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
+        assert _vertex_credentials_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
+
+    def test_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(self, monkeypatch):
+        from litellm.proxy.management_endpoints.model_management_endpoints import update_db_model
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
+
+        result: Final = update_db_model(
+            db_model=Deployment(
+                model_name="byo-vertex",
+                litellm_params=LiteLLM_Params(model="vertex_ai/gemini-2.5-flash"),
+                model_info=ModelInfo(id="byo-vertex-0"),
+            ),
+            updated_patch=updateDeployment(
+                litellm_params=updateLiteLLMParams(vertex_credentials=dict(_VERTEX_SERVICE_ACCOUNT))
+            ),
+        )
+
+        stored: Final = json.loads(result["litellm_params"])
+        assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
+        assert _vertex_credentials_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
+
+    @pytest.mark.asyncio
+    async def test_master_key_rotation_reencrypts_the_key_object_under_the_new_key(self, monkeypatch):
+        from litellm.proxy.management_endpoints.model_management_endpoints import add_model_to_db
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-before-rotation")
+
+        rotated: Final = await add_model_to_db(
+            model_params=_byo_vertex_deployment(),
+            user_api_key_dict=UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN),
+            prisma_client=MagicMock(),
+            new_encryption_key="sk-salt-after-rotation",
+            should_create_model_in_db=False,
+        )
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-after-rotation")
+        assert _service_account_fields_in_clear(rotated.litellm_params) == []
+        assert _vertex_credentials_the_proxy_loads(rotated.litellm_params) == dict(_VERTEX_SERVICE_ACCOUNT)
+
+
 class TestAddNewModelBlockedAuthGate:
     """Same proxy-admin-only rule patch_model applies to `blocked` must hold at create time
     too: a team admin authorized for a team-scoped model must not be able to create it already

@@ -417,6 +417,24 @@ class TestModelRepository:
         assert [error["type"] for error in rejected.value.errors()] == ["dict_type"]
         assert "sk-secret" not in str(rejected.value)
 
+    @pytest.mark.asyncio
+    async def test_create_model_stores_a_vertex_key_object_as_ciphertext_and_reads_it_back(
+        self, monkeypatch: pytest.MonkeyPatch, repo: ModelRepository
+    ) -> None:
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-test-salt")
+        service_account: Final = {"type": "service_account", "private_key": "repo-dummy-key"}
+
+        model: Final = await repo.create_model(
+            model_name="byo-vertex",
+            litellm_params={"model": "vertex_ai/gemini-2.5-flash", "vertex_credentials": dict(service_account)},
+            created_by="admin",
+            model_id="byo-vertex-0",
+        )
+
+        stored_text: Final = repo._prisma_client.db.litellm_proxymodeltable._records["byo-vertex-0"]["litellm_params"]
+        assert "repo-dummy-key" not in stored_text
+        assert model.litellm_params["vertex_credentials"] == service_account
+
     def test_table_is_wrapped_for_config_sync(self, repo):
         from litellm.proxy.common_utils.config_sync_pubsub import (
             _PublishOnWriteActions,
