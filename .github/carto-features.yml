@@ -226,12 +226,37 @@ features:
 
   - name: "Vertex Explicitly Empty Credentials Fail Instead Of Using Default Credentials"
     source_prs: []
-    description: "Upstream resolves vertex_credentials with an `or` chain, so a deployment that sets vertex_credentials (or vertex_ai_credentials) to {} or \"\" falls through to the proxy's own Application Default Credentials. For BYO Vertex models that means a request runs on CARTO's service account instead of failing (sc-597314). reject_empty_vertex_credentials raises the loader's existing 'value is empty' error before each of the three chains in main.py (vertex_ai_beta/gemini completion, vertex_ai completion, vertex_ai embedding). None and a missing key still mean unset and keep ADC, which Self-Hosted carto:: models rely on. The grep below only proves the helper and one call survive; the test_vertex_call_* and health-check tests in tests/unit/test_main.py fail if a sync drops any of the three calls. Candidate for upstreaming."
+    description: "Upstream resolves Vertex credentials with `or` chains, so a deployment that sets vertex_credentials or vertex_ai_credentials to {} or \"\" falls through to the proxy's own Application Default Credentials. For BYO Vertex models a request then runs on CARTO's service account instead of failing (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty' before every chain that resolves deployment credentials: the three in main.py (vertex_ai_beta/gemini completion, vertex_ai completion, vertex_ai embedding), VertexBase.get_vertex_ai_credentials and safe_get_vertex_ai_credentials (messages, images, rerank, audio, video, count tokens, vector stores and the other Vertex endpoints built on them), VertexAIFilesConfig.validate_environment (files), the four Vertex batch operations, create_fine_tuning_job and the realtime vertex branch. An empty key fails even when the other key holds credentials. None and a missing key still mean unset and keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the *_explicitly_empty_credentials_* and *_without_credentials_still_* tests in the listed test files fail if a sync drops any call. The pass-through router (/vertex_ai/*) is not covered. Candidate for upstreaming."
     files:
       - litellm/llms/vertex_ai/credentials_source.py
+      - litellm/llms/vertex_ai/vertex_llm_base.py
+      - litellm/llms/vertex_ai/files/transformation.py
       - litellm/main.py
+      - litellm/batches/main.py
+      - litellm/fine_tuning/main.py
+      - litellm/realtime_api/main.py
+      - tests/unit/conftest.py
+      - tests/unit/test_main.py
+      - tests/unit/llms/vertex_ai/test_vertex_llm_base.py
+      - tests/unit/llms/vertex_ai/files/test_vertex_ai_files_transformation.py
+      - tests/unit/llms/vertex_ai/vertex_ai_partner_models/anthropic/test_vertex_ai_partner_models_anthropic_messages_config.py
+      - tests/unit/batches/test_main.py
+      - tests/unit/fine_tuning/test_main.py
+      - tests/unit/realtime_api/test_main.py
     verification:
       - pattern: "def reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/credentials_source.py
-      - pattern: "reject_empty_vertex_credentials(optional_params)"
+      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
         file: litellm/main.py
+      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+        file: litellm/llms/vertex_ai/vertex_llm_base.py
+      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+        file: litellm/llms/vertex_ai/files/transformation.py
+      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+        file: litellm/realtime_api/main.py
+      - pattern: "reject_empty_vertex_credentials(optional_params.model_dump())"
+        file: litellm/batches/main.py
+      - pattern: "reject_empty_vertex_credentials(optional_params.model_dump())"
+        file: litellm/fine_tuning/main.py
+      - pattern: "def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials("
+        file: tests/unit/test_main.py

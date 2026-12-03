@@ -2548,3 +2548,36 @@ async def test_soniox_realtime_health_check_fails_when_soniox_closes_without_fin
             await realtime_main.realtime_health_check(
                 model="stt-rt-v5", custom_llm_provider="soniox", api_key="soniox-key", api_base=f"ws://127.0.0.1:{port}"
             )
+
+
+async def _vertex_realtime_session(credentials: Mapping[str, object]) -> None:
+    await realtime_main._arealtime.__wrapped__(
+        model="vertex_ai/gemini-live-2.5-flash",
+        websocket=MagicMock(),
+        litellm_logging_obj=FakeLogging(),
+        vertex_project="sc-597314-project",
+        vertex_location="us-central1",
+        **credentials,
+    )
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize(
+    ("credentials", "empty_key"),
+    [
+        pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    ],
+)
+async def test_vertex_realtime_session_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
+    credentials: Mapping[str, object], empty_key: str
+) -> None:
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        await _vertex_realtime_session(credentials)
+
+
+async def test_vertex_realtime_session_without_credentials_still_uses_ambient_credentials(
+    ambient_google_credentials_refused: str,
+) -> None:
+    with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
+        await _vertex_realtime_session({})

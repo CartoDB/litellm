@@ -70,6 +70,7 @@ from ..llms.openai.realtime.handler import (
 from ..llms.openai.workload_identity import openai_static_api_key, resolve_openai_bearer_token_async
 from ..llms.soniox.realtime.transformation import SonioxRealtimeOptions, soniox_realtime_health_check
 from ..llms.vertex_ai.audio_transcription.realtime_transformation import is_vertex_speech_to_text_model
+from ..llms.vertex_ai.credentials_source import reject_empty_vertex_credentials
 from ..llms.vertex_ai.realtime.transformation import VertexAIRealtimeConfig, vertex_realtime_config
 from ..llms.vertex_ai.vertex_llm_base import VertexBase
 from ..llms.xai.realtime.handler import XAIRealtime
@@ -1035,6 +1036,7 @@ async def _arealtime(
             litellm_metadata=session_litellm_metadata,
         )
     elif _custom_llm_provider == "vertex_ai":
+        reject_empty_vertex_credentials(cast(Mapping[str, object], kwargs))  # cast-ok: untyped call params
         vertex_credentials: Final = (
             kwargs.get("vertex_credentials")
             or kwargs.get("vertex_ai_credentials")

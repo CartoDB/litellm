@@ -2451,3 +2451,40 @@ def test_batch_row_for_an_unflagged_gemini_model_keeps_the_knobs(monkeypatch: py
     monkeypatch.setattr(litellm, "drop_params", False)
     (row,) = _wrap_entries([_chat_entry("gemini-2.5-flash", _SAMPLING_KNOBS)])
     assert _generation_config(row) == {"max_output_tokens": 5, **_SAMPLING_KNOBS}
+
+
+def _vertex_file_content(credentials: Mapping[str, object]) -> object:
+    return litellm.file_content(
+        file_id="gs://sc-597314-bucket/litellm-vertex-files/uploads/input.jsonl",
+        custom_llm_provider="vertex_ai",
+        vertex_project="sc-597314-project",
+        vertex_location="us-central1",
+        **credentials,
+    )
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize(
+    ("credentials", "empty_key"),
+    [
+        pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": {}}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    ],
+)
+def test_vertex_file_content_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
+    monkeypatch: pytest.MonkeyPatch, credentials: Mapping[str, object], empty_key: str
+) -> None:
+    monkeypatch.setenv("GCS_BUCKET_NAME", "sc-597314-bucket")
+
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        _vertex_file_content(credentials)
+
+
+def test_vertex_file_content_without_credentials_still_uses_ambient_credentials(
+    monkeypatch: pytest.MonkeyPatch, ambient_google_credentials_refused: str
+) -> None:
+    monkeypatch.setenv("GCS_BUCKET_NAME", "sc-597314-bucket")
+
+    with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
+        _vertex_file_content({})

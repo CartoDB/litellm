@@ -11,7 +11,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 from urllib.parse import urlparse
 
 import litellm
@@ -35,6 +35,7 @@ from .credentials_source import (
     build_vertex_credentials,
     load_vertex_credentials_source,
     raise_vertex_credentials_failure,
+    reject_empty_vertex_credentials,
 )
 
 
@@ -1201,6 +1202,7 @@ class VertexBase:
 
     @staticmethod
     def get_vertex_ai_credentials(litellm_params: dict) -> str | None:
+        reject_empty_vertex_credentials(cast(Mapping[str, object], litellm_params))  # cast-ok: untyped shared signature
         return (
             litellm_params.pop("vertex_credentials", None)
             or litellm_params.pop("vertex_ai_credentials", None)
@@ -1252,6 +1254,7 @@ class VertexBase:
         Returns:
             Vertex AI credentials or None
         """
+        reject_empty_vertex_credentials(cast(Mapping[str, object], litellm_params))  # cast-ok: untyped shared signature
         return (
             litellm_params.get("vertex_credentials")
             or litellm_params.get("vertex_ai_credentials")
