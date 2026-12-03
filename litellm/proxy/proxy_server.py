@@ -8095,7 +8095,6 @@ class ProxyConfig:
                 # Only create router if we have models or search_tools to route
                 # Router can function with model_list=[] if search_tools are configured
                 if len(_model_list) > 0 or search_tools:
-                    verbose_proxy_logger.debug("_model_list: %s", _model_list)
                     llm_router = litellm.Router.from_config(
                         build_router_config(
                             router_arguments(

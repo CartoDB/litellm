@@ -331,7 +331,7 @@ def decrypt_value(value: bytes, signing_key: str) -> str:
 
 
 ENCRYPTED_JSON_PREFIX: Final = "litellm_json::"
-_JSON_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials"})
+_JSON_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
 _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 _Param: Final = TypeVar("_Param")
 
