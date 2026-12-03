@@ -5,6 +5,7 @@ from typing import Final
 import httpx
 
 from litellm.llms.base_llm.ocr.transformation import OCRResponse
+from litellm.llms.vertex_ai.credentials_source import reject_empty_vertex_credentials
 from litellm.rust_bridge import runtime
 from litellm.rust_bridge.catalog import Route, RouteContext
 from litellm.rust_bridge.dispatch import PublicDispatch
@@ -80,6 +81,7 @@ def ocr(
     *args: object,
     **kwargs: object,  # kwargs-ok: preserve the public OCR call shape
 ) -> OCRResponse | Coroutine[object, object, OCRResponse]:
+    reject_empty_vertex_credentials(kwargs)
     if _FLAG.requested(kwargs):
         return aocr(**_FLAG.keywords(args, kwargs))
     return _DISPATCH.run(
@@ -92,6 +94,7 @@ def ocr(
 
 
 async def aocr(*args: object, **kwargs: object) -> OCRResponse:  # kwargs-ok: preserve the public OCR call shape
+    reject_empty_vertex_credentials(kwargs)
     return await _ADISPATCH.arun(
         args,
         _FLAG.dropped(kwargs),
