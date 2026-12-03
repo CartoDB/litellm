@@ -198,3 +198,9 @@ def raise_vertex_credentials_failure(failure: VertexCredentialsFailure) -> NoRet
             )
         case _:  # pragma: no cover - exhaustiveness guard, unreachable while the union holds
             assert_never(failure)  # pragma: no cover
+
+
+def reject_empty_vertex_credentials(params: Mapping[str, object]) -> None:
+    configured: Final = (params.get("vertex_credentials"), params.get("vertex_ai_credentials"))
+    if any(value is not None and not value for value in configured):
+        raise_vertex_credentials_failure(VertexCredentialsUnusable("is empty"))

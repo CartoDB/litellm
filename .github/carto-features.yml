@@ -223,3 +223,15 @@ features:
     verification:
       - pattern: "- carto/main"
         file: .github/workflows/image-scan.yml
+
+  - name: "Vertex Explicitly Empty Credentials Fail Instead Of Using Default Credentials"
+    source_prs: []
+    description: "Upstream resolves vertex_credentials with an `or` chain, so a deployment that sets vertex_credentials (or vertex_ai_credentials) to {} or \"\" falls through to the proxy's own Application Default Credentials. For BYO Vertex models that means a request runs on CARTO's service account instead of failing (sc-597314). reject_empty_vertex_credentials raises the loader's existing 'value is empty' error before each of the three chains in main.py (vertex_ai_beta/gemini completion, vertex_ai completion, vertex_ai embedding). None and a missing key still mean unset and keep ADC, which Self-Hosted carto:: models rely on. The grep below only proves the helper and one call survive; the test_vertex_call_* and health-check tests in tests/unit/test_main.py fail if a sync drops any of the three calls. Candidate for upstreaming."
+    files:
+      - litellm/llms/vertex_ai/credentials_source.py
+      - litellm/main.py
+    verification:
+      - pattern: "def reject_empty_vertex_credentials("
+        file: litellm/llms/vertex_ai/credentials_source.py
+      - pattern: "reject_empty_vertex_credentials(optional_params)"
+        file: litellm/main.py
