@@ -40,11 +40,11 @@ class ModelRepository(BaseRepository[LiteLLM_ProxyModelTable]):
 
     def _encrypt_litellm_params(self, litellm_params: Mapping[str, object]) -> Mapping[str, object]:
         """Encrypt sensitive values in litellm_params."""
-        from litellm.proxy.common_utils.encrypt_decrypt_utils import encrypt_value_helper
+        from litellm.proxy.common_utils.encrypt_decrypt_utils import encode_litellm_param, encrypt_value_helper
 
         encrypted: Final = {}
-        for key, value in litellm_params.items():
-            if isinstance(value, str):
+        for key, raw_value in litellm_params.items():
+            if isinstance(value := encode_litellm_param(key, raw_value), str):
                 encrypted[key] = encrypt_value_helper(value, new_encryption_key=self._encryption_key)
             else:
                 encrypted[key] = value
@@ -52,13 +52,13 @@ class ModelRepository(BaseRepository[LiteLLM_ProxyModelTable]):
 
     def _decrypt_litellm_params(self, litellm_params: Mapping[str, object]) -> Mapping[str, object]:
         """Decrypt sensitive values in litellm_params."""
-        from litellm.proxy.common_utils.encrypt_decrypt_utils import decrypt_value_helper
+        from litellm.proxy.common_utils.encrypt_decrypt_utils import decode_litellm_param, decrypt_value_helper
 
         decrypted: Final = {}
         for key, value in litellm_params.items():
             if isinstance(value, str):
-                decrypted[key] = decrypt_value_helper(
-                    value, key=key, exception_type="debug", return_original_value=True
+                decrypted[key] = decode_litellm_param(
+                    key, decrypt_value_helper(value, key=key, exception_type="debug", return_original_value=True)
                 )
             else:
                 decrypted[key] = value

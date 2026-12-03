@@ -83,7 +83,9 @@ from litellm.proxy.common_utils.credential_hydration import (
     write_touches_federation_surface,
 )
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
+    decode_litellm_param,
     decrypt_value_helper,
+    encode_litellm_param,
     encrypt_value_helper,
 )
 from litellm.proxy.common_utils.model_listing_utils import CallerAliases
@@ -560,7 +562,10 @@ def _decrypted_litellm_params(litellm_params: GenericLiteLLMParams) -> Mapping[s
     return MappingProxyType(
         {
             name: (
-                decrypt_value_helper(value=value, key=name, exception_type="debug", return_original_value=True)
+                decode_litellm_param(
+                    name,
+                    decrypt_value_helper(value=value, key=name, exception_type="debug", return_original_value=True),
+                )
                 if isinstance(value, str)
                 else value
             )
@@ -1513,7 +1518,7 @@ def update_db_model(
             k: (
                 _effective_complexity_router_config(updated_patch.litellm_params, db_model.litellm_params)
                 if k == "complexity_router_config"
-                else encrypt_value_helper(v)
+                else encrypt_value_helper(encode_litellm_param(k, v))
             )
             for k, v in updated_patch.litellm_params.model_dump(exclude_none=True, exclude_unset=True).items()
         }
@@ -2144,7 +2149,9 @@ async def add_model_to_db(
     _original_litellm_model_name: Final = model_params.litellm_params.model
     for k, v in _litellm_params_dict.items():
         encrypted_value = (
-            encrypt_value_helper(value=v, new_encryption_key=new_encryption_key) if isinstance(v, str) else v
+            encrypt_value_helper(value=encoded_value, new_encryption_key=new_encryption_key)
+            if isinstance(encoded_value := encode_litellm_param(k, v), str)
+            else encoded_value
         )
         model_params.litellm_params[k] = encrypted_value
     _data: Final[dict] = {
@@ -3472,7 +3479,7 @@ async def update_model(
                     k: (
                         _effective_complexity_router_config(model_params.litellm_params, deployment.litellm_params)
                         if k == "complexity_router_config"
-                        else encrypt_value_helper(value=v)
+                        else encrypt_value_helper(value=encode_litellm_param(k, v))
                     )
                     for k, v in _new_litellm_params_dict.items()
                 }

@@ -3735,6 +3735,56 @@ def test_ProxyConfig__resolve_db_litellm_param_skips_non_string_values(monkeypat
     assert pc._resolve_db_litellm_param(key="tpm", value=100) == 100
 
 
+def test_ProxyConfig_decrypt_model_list_from_db_loads_a_vertex_key_object_stored_in_clear_before_encryption(
+    monkeypatch,
+):
+    monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-legacy-rows")
+    service_account: Final = {"type": "service_account", "project_id": "legacy", "private_key": "legacy-key"}
+    legacy_row: Final = SimpleNamespace(
+        model_id="legacy-vertex",
+        model_name="legacy-vertex",
+        model_info={"id": "legacy-vertex"},
+        litellm_params={
+            "model": encrypt_value_helper("vertex_ai/gemini-2.5-flash"),
+            "vertex_credentials": dict(service_account),
+        },
+        blocked=False,
+    )
+
+    (loaded,) = ProxyConfig().decrypt_model_list_from_db(new_models=[legacy_row])
+
+    assert loaded["litellm_params"]["vertex_credentials"] == service_account
+
+
+def test_ProxyConfig__add_deployment_keeps_a_vertex_key_string_that_only_looks_like_an_encrypted_object(
+    monkeypatch,
+):
+    from litellm.proxy.common_utils.encrypt_decrypt_utils import ENCRYPTED_JSON_PREFIX
+
+    monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-lookalike")
+    fake_router = MagicMock()
+    fake_router.apply = MagicMock(return_value=ApplyResult(version=1, upserted=[True]))
+    monkeypatch.setattr("litellm.proxy.proxy_server.llm_router", fake_router)
+    lookalike: Final = ENCRYPTED_JSON_PREFIX + "{not json"
+    rows: Final = [
+        SimpleNamespace(
+            model_id=model_id,
+            model_name=model_id,
+            model_info={"id": model_id},
+            litellm_params={"model": "vertex_ai/gemini-2.5-flash", "vertex_credentials": encrypt_value_helper(value)},
+            blocked=False,
+        )
+        for model_id, value in (("lookalike", lookalike), ("ordinary", '{"type": "service_account"}'))
+    ]
+
+    added: Final = ProxyConfig()._add_deployment(db_models=rows)
+
+    loaded: Final = [
+        call.args[0].upsert[0].litellm_params.vertex_credentials for call in fake_router.apply.call_args_list
+    ]
+    assert (added, loaded) == (2, [lookalike, '{"type": "service_account"}'])
+
+
 def test_ProxyConfig__add_deployment_resolves_env_refs_for_aws_bedrock_auth_params(
     monkeypatch,
 ):
@@ -4087,6 +4137,63 @@ async def test_ProxyConfig__update_llm_router_no_models_smoke(monkeypatch):
         raised = True
     snapshot = {"raised": raised, "called": True, "models": "empty"}
     assert snapshot == {"raised": False, "called": True, "models": "empty"}
+
+
+@pytest.mark.asyncio
+async def test_ProxyConfig__update_llm_router_does_not_log_the_credentials_it_loads(monkeypatch):
+    import logging
+
+    import litellm._logging as _logging_module
+    from litellm._logging import verbose_proxy_logger
+
+    monkeypatch.setattr(_logging_module, "_ENABLE_SECRET_REDACTION", False)
+    monkeypatch.setattr("litellm.proxy.proxy_server.llm_router", None)
+    monkeypatch.setattr("litellm.proxy.proxy_server.master_key", "sk-master")
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", None)
+    monkeypatch.setattr("litellm.proxy.proxy_server.general_settings", {})
+    pc: Final = ProxyConfig()
+
+    async def fake_get_config(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(pc, "get_config", fake_get_config)
+    monkeypatch.setattr("litellm.proxy.proxy_server.proxy_config", pc)
+    row: Final = SimpleNamespace(
+        model_id="vertex-0",
+        model_name="vertex-0",
+        model_info={"id": "vertex-0"},
+        litellm_params={
+            "model": "vertex_ai/gemini-2.5-flash",
+            "vertex_credentials": {"type": "service_account", "client_email": "leak-sa@leak-project.iam"},
+        },
+        blocked=False,
+    )
+
+    class LogRecordHandler(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.records: list[logging.LogRecord] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.records.append(record)
+
+    handler: Final = LogRecordHandler()
+    handler.setLevel(logging.DEBUG)
+    original_level: Final = verbose_proxy_logger.level
+    verbose_proxy_logger.setLevel(logging.DEBUG)
+    verbose_proxy_logger.addHandler(handler)
+    try:
+        await pc._update_llm_router(new_models=[row], proxy_logging_obj=MagicMock())
+    finally:
+        verbose_proxy_logger.removeHandler(handler)
+        verbose_proxy_logger.setLevel(original_level)
+
+    from litellm.proxy import proxy_server
+
+    loaded: Final = proxy_server.llm_router.registry().deployment("vertex-0") if proxy_server.llm_router else None
+    assert loaded is not None and loaded.litellm_params.vertex_credentials == row.litellm_params["vertex_credentials"]
+    rendered: Final = " ".join(record.getMessage() for record in handler.records)
+    assert "leak-sa@leak-project" not in rendered, f"credential leaked in router load log: {rendered!r}"
 
 
 # ---------------------------------------------------------------------------

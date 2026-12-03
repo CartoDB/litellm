@@ -3,7 +3,7 @@ import ctypes
 import os
 import re
 from collections.abc import Mapping
-from typing import Final, Literal, cast
+from typing import Final, Literal, TypeVar, cast
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -218,7 +218,7 @@ def encrypt_value_helper(value: str, new_encryption_key: str | None = None):
             return encrypted_value
 
         verbose_proxy_logger.debug(
-            "Invalid value type passed to encrypt_value: %s for Value: %s\n Value must be a string", type(value), value
+            "Invalid value type passed to encrypt_value: %s\n Value must be a string", type(value)
         )
         # if it's not a string - do not encrypt it and return the value
         return value
@@ -328,6 +328,29 @@ def decrypt_value(value: bytes, signing_key: str) -> str:
         return plaintext
     except Exception as e:
         raise e
+
+
+ENCRYPTED_JSON_PREFIX: Final = "litellm_json::"
+_JSON_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
+_JSON_OBJECT: Final = TypeAdapter(dict[str, object])
+_Param: Final = TypeVar("_Param")
+
+
+def encode_litellm_param(key: str, value: _Param) -> _Param | str:
+    if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
+        return ENCRYPTED_JSON_PREFIX + _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
+    return value
+
+
+def decode_litellm_param(key: str, decrypted: object) -> object:
+    if key not in _JSON_OBJECT_LITELLM_PARAMS or not isinstance(decrypted, str):
+        return decrypted
+    if not decrypted.startswith(ENCRYPTED_JSON_PREFIX):
+        return decrypted
+    try:
+        return _JSON_OBJECT.validate_json(decrypted.removeprefix(ENCRYPTED_JSON_PREFIX))
+    except ValidationError:
+        return decrypted
 
 
 class SecretMapDecodeError(RuntimeError):
