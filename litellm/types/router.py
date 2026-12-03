@@ -421,6 +421,7 @@ class CredentialLiteLLMParams(LiteLLMBaseModel):
     vertex_project: str | None = None
     vertex_location: str | None = None
     vertex_credentials: str | dict | None = None
+    vertex_ai_credentials: str | dict[str, object] | None = None
     ## UNIFIED PROJECT/REGION ##
     region_name: str | None = None
 

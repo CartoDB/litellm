@@ -1467,3 +1467,29 @@ def test_vertex_batch_operation_without_credentials_still_uses_ambient_credentia
 ) -> None:
     with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
         _vertex_batch_operation(operation, {})
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize("empty", [{}, ""], ids=["empty_object", "empty_string"])
+def test_routed_vertex_batch_with_empty_vertex_ai_credentials_fails_instead_of_using_ambient_credentials(
+    empty: object,
+) -> None:
+    router: Final = litellm.Router(
+        model_list=[
+            {
+                "model_name": "vertex-batch",
+                "litellm_params": {
+                    "model": "vertex_ai/gemini-2.5-flash",
+                    "vertex_project": "sc-597314-project",
+                    "vertex_location": "us-central1",
+                    "vertex_ai_credentials": empty,
+                },
+                "model_info": {"id": "sc-597314-vertex-batch"},
+            }
+        ]
+    )
+    credentials: Final = router.registry().credentials("sc-597314-vertex-batch", form="with_provider")
+    assert credentials is not None
+
+    with pytest.raises(ValueError, match="The `vertex_ai_credentials` value is empty"):
+        litellm.list_batches(**{key: value for key, value in credentials.items() if key != "model"})
