@@ -4188,6 +4188,10 @@ async def test_ProxyConfig__update_llm_router_does_not_log_the_credentials_it_lo
         verbose_proxy_logger.removeHandler(handler)
         verbose_proxy_logger.setLevel(original_level)
 
+    from litellm.proxy import proxy_server
+
+    loaded: Final = proxy_server.llm_router.registry().deployment("vertex-0") if proxy_server.llm_router else None
+    assert loaded is not None and loaded.litellm_params.vertex_credentials == row.litellm_params["vertex_credentials"]
     rendered: Final = " ".join(record.getMessage() for record in handler.records)
     assert "leak-sa@leak-project" not in rendered, f"credential leaked in router load log: {rendered!r}"
 
