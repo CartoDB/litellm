@@ -226,7 +226,7 @@ features:
 
   - name: "Vertex Explicitly Empty Credentials Fail Instead Of Using Default Credentials"
     source_prs: []
-    description: "Upstream resolves Vertex credentials with `or` chains, so a deployment that sets vertex_credentials or vertex_ai_credentials to {} or \"\" falls through to the proxy's own Application Default Credentials. For BYO Vertex models a request then runs on CARTO's service account instead of failing (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty' before every chain that resolves deployment credentials: the three in main.py (vertex_ai_beta/gemini completion, vertex_ai completion, vertex_ai embedding), VertexBase.get_vertex_ai_credentials and safe_get_vertex_ai_credentials (messages, images, rerank, audio, video, count tokens, vector stores and the other Vertex endpoints built on them), VertexAIFilesConfig.validate_environment (files), the four Vertex batch operations, create_fine_tuning_job, the realtime vertex branch, and ocr/aocr, which run natively and whose Rust resolver treats an empty value as unset. CredentialLiteLLMParams declares vertex_ai_credentials so the credentials the router hands to proxy file and batch calls keep an empty alias instead of dropping it. An empty key fails even when the other key holds credentials. None and a missing key still mean unset and keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the *_explicitly_empty_credentials_* and *_without_credentials_still_* tests in the listed test files fail if a sync drops any call. The pass-through router (/vertex_ai/*) and the standalone Rust gateway are not covered. Candidate for upstreaming."
+    description: "Upstream resolves Vertex credentials with `or` chains, so vertex_credentials or vertex_ai_credentials set to {} or \"\" fell through to the proxy's own Application Default Credentials (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty' before each such chain in the listed source files, and before native ocr/aocr, whose Rust resolver treats an empty value as unset. An empty key fails even beside a configured one. CredentialLiteLLMParams declares vertex_ai_credentials so routed file and batch calls keep an empty alias. None and a missing key still keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the tests in the listed test files fail if a sync drops one. Not covered: the /vertex_ai/* pass-through router and the standalone Rust gateway. Candidate for upstreaming."
     files:
       - litellm/llms/vertex_ai/credentials_source.py
       - litellm/llms/vertex_ai/vertex_llm_base.py
@@ -249,19 +249,19 @@ features:
     verification:
       - pattern: "def reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/credentials_source.py
-      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/main.py
-      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/vertex_llm_base.py
-      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/files/transformation.py
-      - pattern: "reject_empty_vertex_credentials(cast(Mapping"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/realtime_api/main.py
-      - pattern: "reject_empty_vertex_credentials(optional_params.model_dump())"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/batches/main.py
-      - pattern: "reject_empty_vertex_credentials(optional_params.model_dump())"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/fine_tuning/main.py
-      - pattern: "reject_empty_vertex_credentials(kwargs)"
+      - pattern: "reject_empty_vertex_credentials("
         file: litellm/ocr/dispatch.py
       - pattern: "vertex_ai_credentials: str | Mapping"
         file: litellm/types/router.py

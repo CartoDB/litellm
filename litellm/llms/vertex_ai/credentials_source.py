@@ -209,8 +209,6 @@ def _is_explicitly_empty(value: object) -> bool:
 
 
 def reject_empty_vertex_credentials(params: Mapping[str, object]) -> None:
-    # An empty key fails even when the other key holds credentials, so an empty value can never
-    # resolve to the proxy's ambient credentials. None means not configured and keeps the fallback.
     empty_key: Final = next((key for key in _VERTEX_CREDENTIALS_KEYS if _is_explicitly_empty(params.get(key))), None)
     if empty_key is not None:
         raise_vertex_credentials_failure(VertexCredentialsUnusable("is empty", empty_key))

@@ -1417,38 +1417,24 @@ _EMPTY_VERTEX_CREDENTIALS: Final = (
 
 
 def _vertex_batch_operation(operation: str, credentials: Mapping[str, object]) -> object:
+    target: Final = {
+        "custom_llm_provider": "vertex_ai",
+        "vertex_project": "sc-597314-project",
+        "vertex_location": "us-central1",
+        **credentials,
+    }
     if operation == "create":
         return litellm.create_batch(
             completion_window="24h",
             endpoint="/v1/chat/completions",
             input_file_id="gs://sc-597314-bucket/input.jsonl",
-            custom_llm_provider="vertex_ai",
-            vertex_project="sc-597314-project",
-            vertex_location="us-central1",
-            **credentials,
+            **target,
         )
     if operation == "retrieve":
-        return litellm.retrieve_batch(
-            batch_id="123",
-            custom_llm_provider="vertex_ai",
-            vertex_project="sc-597314-project",
-            vertex_location="us-central1",
-            **credentials,
-        )
+        return litellm.retrieve_batch(batch_id="123", **target)
     if operation == "list":
-        return litellm.list_batches(
-            custom_llm_provider="vertex_ai",
-            vertex_project="sc-597314-project",
-            vertex_location="us-central1",
-            **credentials,
-        )
-    return litellm.cancel_batch(
-        batch_id="123",
-        custom_llm_provider="vertex_ai",
-        vertex_project="sc-597314-project",
-        vertex_location="us-central1",
-        **credentials,
-    )
+        return litellm.list_batches(**target)
+    return litellm.cancel_batch(batch_id="123", **target)
 
 
 @pytest.mark.usefixtures("ambient_google_credentials_refused")
