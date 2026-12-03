@@ -38,6 +38,7 @@ class VertexCredentialsInlineNotJson:
 @dataclass(frozen=True, slots=True)
 class VertexCredentialsUnusable:
     problem: str
+    key: str = "vertex_credentials"
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,14 +194,23 @@ def raise_vertex_credentials_failure(failure: VertexCredentialsFailure) -> NoRet
             )
         case VertexCredentialsUnusable():
             raise ValueError(
-                f"The `vertex_credentials` value {failure.problem}. "
+                f"The `{failure.key}` value {failure.problem}. "
                 "Set it to a readable file path, or to the credentials JSON itself."
             )
         case _:  # pragma: no cover - exhaustiveness guard, unreachable while the union holds
             assert_never(failure)  # pragma: no cover
 
 
+_VERTEX_CREDENTIALS_KEYS: Final = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def _is_explicitly_empty(value: object) -> bool:
+    return value is not None and not value
+
+
 def reject_empty_vertex_credentials(params: Mapping[str, object]) -> None:
-    configured: Final = (params.get("vertex_credentials"), params.get("vertex_ai_credentials"))
-    if any(value is not None and not value for value in configured):
-        raise_vertex_credentials_failure(VertexCredentialsUnusable("is empty"))
+    # An empty key fails even when the other key holds credentials, so an empty value can never
+    # resolve to the proxy's ambient credentials. None means not configured and keeps the fallback.
+    empty_key: Final = next((key for key in _VERTEX_CREDENTIALS_KEYS if _is_explicitly_empty(params.get(key))), None)
+    if empty_key is not None:
+        raise_vertex_credentials_failure(VertexCredentialsUnusable("is empty", empty_key))

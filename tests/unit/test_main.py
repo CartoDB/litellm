@@ -11691,20 +11691,18 @@ def test_supplied_openai_client_base_url_decides_data_residency(monkeypatch: pyt
     assert captured["logging_obj"].litellm_params.get("data_residency") is None
 
 
-_AMBIENT_GOOGLE_CREDENTIALS_REQUESTED: Final = "ambient Google credentials requested"
-_EMPTY_VERTEX_CREDENTIALS: Final = "The `vertex_credentials` value is empty"
-
-
-@pytest.fixture
-def ambient_google_credentials_refused(monkeypatch: pytest.MonkeyPatch):
-    for name in ("VERTEXAI_CREDENTIALS", "VERTEX_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"):
-        monkeypatch.delenv(name, raising=False)
-
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError(_AMBIENT_GOOGLE_CREDENTIALS_REQUESTED)
-
-    with patch("google.auth.default", refuse):
-        yield
+_SERVICE_ACCOUNT_SHAPED: Final = {"type": "service_account", "project_id": "sc-597314-project"}
+_EMPTY_VERTEX_CREDENTIALS_CASES: Final = (
+    pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+    pytest.param({"vertex_credentials": ""}, "vertex_credentials", id="vertex_credentials_empty_string"),
+    pytest.param({"vertex_ai_credentials": {}}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_object"),
+    pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    pytest.param(
+        {"vertex_credentials": "", "vertex_ai_credentials": _SERVICE_ACCOUNT_SHAPED},
+        "vertex_credentials",
+        id="empty_beside_configured_alias",
+    ),
+)
 
 
 def _vertex_call(route: str, credentials: Mapping[str, object]) -> object:
@@ -11734,31 +11732,30 @@ _VERTEX_ROUTES: Final = (
 
 
 @pytest.mark.parametrize("route", _VERTEX_ROUTES)
-@pytest.mark.parametrize("key", ["vertex_credentials", "vertex_ai_credentials"])
-@pytest.mark.parametrize("empty", [{}, ""], ids=["empty_object", "empty_string"])
+@pytest.mark.parametrize(("credentials", "empty_key"), _EMPTY_VERTEX_CREDENTIALS_CASES)
 def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
-    route: str, key: str, empty: object, ambient_google_credentials_refused: None
+    route: str, credentials: Mapping[str, object], empty_key: str, ambient_google_credentials_refused: str
 ) -> None:
     with pytest.raises(openai.APIError) as raised:
-        _vertex_call(route, {key: empty})
+        _vertex_call(route, credentials)
 
-    assert _EMPTY_VERTEX_CREDENTIALS in str(raised.value), str(raised.value)
+    assert f"The `{empty_key}` value is empty" in str(raised.value), str(raised.value)
 
 
 @pytest.mark.parametrize("route", _VERTEX_ROUTES)
 @pytest.mark.parametrize("credentials", [{}, {"vertex_credentials": None}], ids=["no_key", "none"])
 def test_vertex_call_without_credentials_still_uses_ambient_credentials(
-    route: str, credentials: Mapping[str, object], ambient_google_credentials_refused: None
+    route: str, credentials: Mapping[str, object], ambient_google_credentials_refused: str
 ) -> None:
     with pytest.raises(openai.APIError) as raised:
         _vertex_call(route, credentials)
 
-    assert _AMBIENT_GOOGLE_CREDENTIALS_REQUESTED in str(raised.value), str(raised.value)
+    assert ambient_google_credentials_refused in str(raised.value), str(raised.value)
 
 
 @pytest.mark.parametrize("empty", [{}, ""], ids=["empty_object", "empty_string"])
 async def test_health_check_of_vertex_deployment_with_empty_credentials_reports_them_as_empty(
-    empty: object, ambient_google_credentials_refused: None
+    empty: object, ambient_google_credentials_refused: str
 ) -> None:
     result: Final = await litellm.ahealth_check(
         model_params={
@@ -11771,4 +11768,4 @@ async def test_health_check_of_vertex_deployment_with_empty_credentials_reports_
         prompt="test",
     )
 
-    assert _EMPTY_VERTEX_CREDENTIALS in result["error"], result["error"]
+    assert "The `vertex_credentials` value is empty" in result["error"], result["error"]
