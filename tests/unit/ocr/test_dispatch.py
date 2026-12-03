@@ -20,6 +20,8 @@ _EMPTY_VERTEX_CREDENTIALS: Final = (
     pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
     pytest.param({"vertex_credentials": ""}, "vertex_credentials", id="vertex_credentials_empty_string"),
     pytest.param({"vertex_ai_credentials": {}}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_object"),
+    pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    pytest.param({"vertex_credentials": " \n"}, "vertex_credentials", id="vertex_credentials_whitespace"),
 )
 
 

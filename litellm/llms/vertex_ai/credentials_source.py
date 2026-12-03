@@ -205,7 +205,7 @@ _VERTEX_CREDENTIALS_KEYS: Final = ("vertex_credentials", "vertex_ai_credentials"
 
 
 def _is_explicitly_empty(value: object) -> bool:
-    return value is not None and not value
+    return value is not None and not (value.strip() if isinstance(value, str) else value)
 
 
 def reject_empty_vertex_credentials(params: Mapping[str, object]) -> None:
