@@ -44,8 +44,7 @@ class ModelRepository(BaseRepository[LiteLLM_ProxyModelTable]):
 
         encrypted: Final = {}
         for key, raw_value in litellm_params.items():
-            value: Final = encode_litellm_param(key, raw_value)
-            if isinstance(value, str):
+            if isinstance(value := encode_litellm_param(key, raw_value), str):
                 encrypted[key] = encrypt_value_helper(value, new_encryption_key=self._encryption_key)
             else:
                 encrypted[key] = value

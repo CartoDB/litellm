@@ -2148,10 +2148,9 @@ async def add_model_to_db(
         )
     _original_litellm_model_name: Final = model_params.litellm_params.model
     for k, v in _litellm_params_dict.items():
-        encoded_value: Final = encode_litellm_param(k, v)
         encrypted_value = (
             encrypt_value_helper(value=encoded_value, new_encryption_key=new_encryption_key)
-            if isinstance(encoded_value, str)
+            if isinstance(encoded_value := encode_litellm_param(k, v), str)
             else encoded_value
         )
         model_params.litellm_params[k] = encrypted_value
