@@ -10,7 +10,13 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from functools import partial
 from types import MappingProxyType
-from typing import IO, Any, Final, TypedDict, cast
+from typing import (
+    IO,
+    Any,
+    Final,
+    TypedDict,
+    cast,  # noqa: TID251  # validate_environment takes an untyped params dict
+)
 from urllib.parse import quote, unquote
 
 import httpx

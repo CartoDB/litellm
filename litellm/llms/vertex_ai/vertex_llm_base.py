@@ -11,7 +11,14 @@ import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Final,
+    Literal,
+    Protocol,
+    cast,  # noqa: TID251  # the shared credential resolvers take an untyped params dict
+)
 from urllib.parse import urlparse
 
 import litellm
