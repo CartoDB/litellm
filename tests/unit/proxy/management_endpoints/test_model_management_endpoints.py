@@ -10125,7 +10125,9 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
             prisma_client=mock_prisma,
         )
 
-        stored: Final = json.loads(mock_prisma.db.litellm_proxymodeltable.create.call_args.kwargs["data"]["litellm_params"])
+        stored: Final = json.loads(
+            mock_prisma.db.litellm_proxymodeltable.create.call_args.kwargs["data"]["litellm_params"]
+        )
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
         assert _vertex_credentials_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
 

@@ -3779,7 +3779,9 @@ def test_ProxyConfig__add_deployment_keeps_a_vertex_key_string_that_only_looks_l
 
     added: Final = ProxyConfig()._add_deployment(db_models=rows)
 
-    loaded: Final = [call.args[0].upsert[0].litellm_params.vertex_credentials for call in fake_router.apply.call_args_list]
+    loaded: Final = [
+        call.args[0].upsert[0].litellm_params.vertex_credentials for call in fake_router.apply.call_args_list
+    ]
     assert (added, loaded) == (2, [lookalike, '{"type": "service_account"}'])
 
 
