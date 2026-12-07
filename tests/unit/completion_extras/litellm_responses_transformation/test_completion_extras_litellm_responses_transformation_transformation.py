@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import copy
 import datetime
 import itertools
@@ -33,7 +32,6 @@ from litellm.completion_extras.litellm_responses_transformation.transformation i
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.responses.instructions_length import RESPONSES_INSTRUCTIONS_MAX_LENGTH
 from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
-from litellm.responses.stored_system_prompt import awithout_stored_instructions
 from litellm.types.llms.openai import AllMessageValues, REASONING_EFFORT, ResponsesAPIResponse
 from litellm.types.utils import ModelResponse, StandardLoggingPayload, TextCompletionResponse
 

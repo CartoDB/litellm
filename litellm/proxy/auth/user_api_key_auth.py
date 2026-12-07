@@ -1919,8 +1919,6 @@ async def _reject_from_headers_before_reading_body(
     try:
         await raise_if_over_limit_before_body(limiter, rate_limited)
     except HTTPException as rejection:
-        if team_fields is None and _refused_by_team_limit(rejection):
-            return
         failure_data: Final = dict(await _preflight_failure_request_data(request, route, rate_limited))
         transformed: Final = await proxy_logging_obj.post_call_failure_hook(  # pyright: ignore[reportUnknownMemberType]  # bare dict in sig
             request_data=failure_data,

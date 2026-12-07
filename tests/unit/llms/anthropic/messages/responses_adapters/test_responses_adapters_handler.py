@@ -1848,35 +1848,3 @@ async def test_openai_turn_is_not_sent_again_for_other_rejections(
         )
 
     assert upstream.call_count == 1
-
-
-@pytest.mark.parametrize(
-    ("store_params", "system_in_input"),
-    [
-        ({}, True),
-        ({"store": True}, True),
-        ({"store": "false"}, True),
-        ({"store": False}, True),
-        ({"store": True, "extra_body": {"store": False}}, True),
-        ({"store": False, "extra_body": {"store": True}}, True),
-        ({"store": False, "extra_body": {"store": None}}, True),
-        ({"store": False, "additional_drop_params": ["store"]}, True),
-        ({"store": True, "previous_response_id": "resp_prior"}, False),
-        ({"conversation": "conv_prior"}, False),
-        ({"extra_body": {"truncation": "auto"}}, False),
-    ],
-)
-def test_messages_system_prompt_goes_in_input_unless_the_request_continues_a_chain(
-    store_params: dict[str, object], system_in_input: bool
-) -> None:
-    kwargs: Final = _build_responses_kwargs(
-        max_tokens=1024,
-        messages=MESSAGES,
-        model="openai/gpt-6.2-sol",
-        system="Be brief.",
-        extra_kwargs={"custom_llm_provider": "openai", **store_params},
-    )
-    developer: Final = {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Be brief."}]}
-    assert (kwargs["input"][0] == developer) is system_in_input, kwargs
-    assert (kwargs.get("instructions") is None) is system_in_input, kwargs
-

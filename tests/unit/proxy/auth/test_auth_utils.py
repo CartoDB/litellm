@@ -6,7 +6,6 @@ import base64
 import traceback
 import logging
 import time
-import traceback
 from collections.abc import Callable, Mapping
 from types import MappingProxyType, SimpleNamespace
 from typing import Final, Optional
@@ -47,10 +46,8 @@ from litellm.proxy.auth.auth_utils import (
     get_project_model_tpm_limit,
     get_request_route_template,
     enforce_team_s3_bucket_allowlist,
-    is_authentication_failure,
     is_request_body_safe,
     pre_db_read_auth_checks,
-    refusals_fail_authentication,
 )
 from litellm.proxy.common_utils.http_parsing_utils import populate_request_with_path_params, read_request_body
 from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache

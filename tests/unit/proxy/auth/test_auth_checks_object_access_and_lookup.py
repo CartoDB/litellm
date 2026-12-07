@@ -9282,7 +9282,7 @@ async def test_get_end_user_object_db_fetch_returns_validated_end_user(rust_auth
 
 def _end_user_registry_row(user_id: str):
     """A row as the restricted-id registry query sees it: only ``user_id`` is read off it."""
-    return {"user_id": user_id}
+    return SimpleNamespace(user_id=user_id)
 
 
 def _end_user_db_row(user_id: str, **fields):
@@ -9334,7 +9334,7 @@ async def test_get_end_user_object_never_queries_db_for_unrestricted_end_users(
     registry_call = mock_prisma.db.litellm_endusertable.find_many.call_args
     assert registry_call.kwargs["take"] == END_USER_RESTRICTED_REGISTRY_MAX_SIZE + 1
 
-    mock_prisma.db.query_raw.reset_mock()
+    mock_prisma.db.litellm_endusertable.find_many.reset_mock()
     assert (
         await get_end_user_object(
             end_user_id="eu-anon-2",
@@ -9344,7 +9344,7 @@ async def test_get_end_user_object_never_queries_db_for_unrestricted_end_users(
         is None
     )
     # A second, different unknown id inside the TTL costs nothing: no rebuild, no row fetch.
-    mock_prisma.db.query_raw.assert_not_awaited()
+    mock_prisma.db.litellm_endusertable.find_many.assert_not_awaited()
     mock_prisma.db.litellm_endusertable.find_unique.assert_not_awaited()
 
 
@@ -9418,7 +9418,7 @@ async def test_get_end_user_object_caches_empty_restricted_registry(
         )
         is None
     )
-    mock_prisma.db.query_raw.assert_awaited_once()
+    mock_prisma.db.litellm_endusertable.find_many.assert_awaited_once()
     mock_prisma.db.litellm_endusertable.find_unique.assert_not_awaited()
 
 
@@ -9462,7 +9462,7 @@ async def test_get_end_user_object_registry_db_error_negative_caches_and_keeps_p
         user_api_key_cache=cache,
     )
     assert second is not None and second.blocked is True
-    mock_prisma.db.query_raw.assert_awaited_once()
+    mock_prisma.db.litellm_endusertable.find_many.assert_awaited_once()
 
     # The window closing (here: the entry expiring) puts the registry back in play.
     await cache.async_delete_cache(key=AuthObject.end_user_restricted_registry().key)
@@ -9472,7 +9472,7 @@ async def test_get_end_user_object_registry_db_error_negative_caches_and_keeps_p
         user_api_key_cache=cache,
     )
     assert third is not None and third.blocked is True
-    assert mock_prisma.db.query_raw.await_count == 2
+    assert mock_prisma.db.litellm_endusertable.find_many.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -9517,7 +9517,7 @@ async def test_end_user_registry_load_is_single_flighted_across_concurrent_reque
     """
     from litellm.proxy.auth.auth_checks import get_end_user_object
 
-    async def fake_query_raw(*args):
+    async def fake_find_many(**kwargs):
         await asyncio.sleep(0)
         return [_end_user_registry_row("eu-blocked")]
 
@@ -9539,7 +9539,7 @@ async def test_end_user_registry_load_is_single_flighted_across_concurrent_reque
     )
 
     assert all(result is None for result in results)
-    mock_prisma.db.query_raw.assert_awaited_once()
+    mock_prisma.db.litellm_endusertable.find_many.assert_awaited_once()
     mock_prisma.db.litellm_endusertable.find_unique.assert_not_awaited()
 
 
@@ -9577,7 +9577,7 @@ async def test_get_end_user_object_oversized_registry_falls_back_and_stops_refet
         user_api_key_cache=cache,
     )
     assert second is not None and second.blocked is True
-    mock_prisma.db.query_raw.assert_awaited_once()
+    mock_prisma.db.litellm_endusertable.find_many.assert_awaited_once()
     assert mock_prisma.db.litellm_endusertable.find_unique.await_count == 2
 
 
@@ -9613,7 +9613,7 @@ async def test_get_end_user_object_default_budget_gate_keeps_fetching_unrestrict
     assert result is not None
     assert result.litellm_budget_table is not None
     assert result.litellm_budget_table.max_budget == 25.0
-    mock_prisma.db.query_raw.assert_not_awaited()
+    mock_prisma.db.litellm_endusertable.find_many.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -9646,7 +9646,7 @@ async def test_get_end_user_object_token_budget_gate_keeps_fetching_unrestricted
     assert result is not None
     assert result.spend == 100.0
     mock_prisma.db.litellm_endusertable.find_unique.assert_awaited_once()
-    mock_prisma.db.query_raw.assert_not_awaited()
+    mock_prisma.db.litellm_endusertable.find_many.assert_not_awaited()
 
 
 def _budget_lookup_by_id(budgets: Mapping[str, float]) -> AsyncMock:
@@ -9808,7 +9808,7 @@ async def test_get_end_user_object_key_default_budget_loads_unrestricted_row_wit
     assert result.spend == 3.0
     assert result.litellm_budget_table is not None
     assert result.litellm_budget_table.max_budget == 2.0
-    mock_prisma.db.query_raw.assert_not_awaited()
+    mock_prisma.db.litellm_endusertable.find_many.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -9895,7 +9895,7 @@ async def test_end_user_id_validation_gate_still_resolves_unrestricted_end_users
     )
 
     assert resolved == "eu-known-1"
-    mock_prisma.db.query_raw.assert_not_awaited()
+    mock_prisma.db.litellm_endusertable.find_many.assert_not_awaited()
 
 
 @pytest.mark.asyncio

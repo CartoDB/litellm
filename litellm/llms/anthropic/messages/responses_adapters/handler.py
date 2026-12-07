@@ -309,14 +309,6 @@ def _rewritten_blocks(content: object, rewrite: BlockRewrite) -> Sequence[Mappin
         return ()
 
 
-def preserves_system_instructions(request_params: Mapping[str, object]) -> bool:
-    extra_body: Final = as_str_mapping(request_params.get("extra_body")) or {}
-    return any(
-        params.get("previous_response_id") or params.get("conversation") or params.get("truncation") == "auto"
-        for params in (request_params, extra_body)
-    )
-
-
 def _build_responses_kwargs(
     *,
     max_tokens: int,
@@ -513,7 +505,7 @@ def _messages_without_rejected_reasoning(
 async def _aresponses_without_rejected_reasoning(
     messages: AnthropicRequestMessages, responses_kwargs_for: _ResponsesKwargsFor
 ) -> tuple[Mapping[str, object], _ResponsesResult]:
-    responses_kwargs: Final = await awithout_stored_instructions(responses_kwargs_for(messages))
+    responses_kwargs: Final = responses_kwargs_for(messages)
     sent_encrypted_reasoning: Final = _sends_encrypted_reasoning(responses_kwargs)
     try:
         with resent_without_rejected_reasoning(sent_encrypted_reasoning):
@@ -524,14 +516,14 @@ async def _aresponses_without_rejected_reasoning(
         )
         if replayed_messages is None:
             raise
-        replay_kwargs: Final = await awithout_stored_instructions(responses_kwargs_for(replayed_messages))
+        replay_kwargs: Final = responses_kwargs_for(replayed_messages)
         return replay_kwargs, await litellm.aresponses(**replay_kwargs)
 
 
 def _responses_without_rejected_reasoning(
     messages: AnthropicRequestMessages, responses_kwargs_for: _ResponsesKwargsFor
 ) -> tuple[Mapping[str, object], _SyncResponsesResult]:
-    responses_kwargs: Final = without_stored_instructions(responses_kwargs_for(messages))
+    responses_kwargs: Final = responses_kwargs_for(messages)
     sent_encrypted_reasoning: Final = _sends_encrypted_reasoning(responses_kwargs)
     try:
         with resent_without_rejected_reasoning(sent_encrypted_reasoning):
@@ -542,7 +534,7 @@ def _responses_without_rejected_reasoning(
         )
         if replayed_messages is None:
             raise
-        replay_kwargs: Final = without_stored_instructions(responses_kwargs_for(replayed_messages))
+        replay_kwargs: Final = responses_kwargs_for(replayed_messages)
         return replay_kwargs, litellm.responses(**replay_kwargs)
 
 
