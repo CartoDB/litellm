@@ -17,7 +17,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 import fastapi
 import httpx
 import jwt
-import orjson
+import meteorjson
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from starlette.routing import Route
@@ -8734,7 +8734,7 @@ class TestCheckTeamMemberModelBudgetWithFallback:
         assert request_data["model"] == "gpt-4o-mini"
         expected_body: Final = {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hello"}]}
         assert request._json == expected_body
-        assert orjson.loads(request._body) == expected_body
+        assert meteorjson.loads(request._body) == expected_body
         assert request.scope["parsed_body"][1] == expected_body
         assert "auth_injected_metadata" not in request._json
         assert request.scope["path_params"]["model"] == "gpt-4o-mini"
@@ -12440,7 +12440,7 @@ async def test_early_rate_limit_check_uses_the_team_limits_full_auth_would_apply
         {"model": "gpt-5.6", "messages": []},
         "acompletion",
     )
-    user_api_key_cache: Final = DualCache()
+    user_api_key_cache: Final = UserApiKeyCache()
     writes: Final = MappingProxyType(
         {
             "key": partial(
@@ -12464,7 +12464,7 @@ async def test_early_rate_limit_check_uses_the_team_limits_full_auth_would_apply
                 proxy_logging_obj=None,
             ),
             "unreadable_team": partial(
-                user_api_key_cache.async_set_cache, key=f"team_id:{team_id}", value="not a team"
+                user_api_key_cache.async_set_cache, key=AuthObject.team(team_id), value="not a team"
             ),
         }
     )

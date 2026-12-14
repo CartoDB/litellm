@@ -8,6 +8,13 @@ pub(crate) fn gil_stats(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(stats.into_any().unbind())
 }
 
+/// True when this build carries the AWS-LC FIPS module, as the FIPS image builds it. That build
+/// runs in fips_mode.
+#[pyfunction]
+pub(crate) fn fips_build() -> bool {
+    cfg!(feature = "fips")
+}
+
 /// True once this process has started the native runtime, which does not survive `fork()`.
 #[pyfunction]
 pub(crate) fn process_state_started() -> bool {
@@ -19,6 +26,15 @@ pub(crate) fn process_state_started() -> bool {
 #[pyfunction]
 pub(crate) fn reserve_process_for_forking() -> PyResult<()> {
     Ok(litellm_host_python::reserve_process_for_forking()?)
+}
+
+/// Resolves once every log line a native task queued so far has gone through Python's handlers.
+#[pyfunction]
+pub(crate) fn rust_log_lines_delivered(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    litellm_host_python::run_async_value(py, async {
+        crate::logger::delivered().await;
+        Ok(())
+    })
 }
 
 #[cfg(feature = "panic-test")]

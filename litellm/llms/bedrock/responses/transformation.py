@@ -11,11 +11,10 @@ Payloads and SSE follow the OpenAI Responses spec, so this inherits
 OpenAIResponsesAPIConfig and overrides only the endpoint URL, authentication, the
 Codex history-item normalization the endpoint requires, and the tool filter below.
 
-Tools: bedrock-runtime runs no server-side tools, so it rejects Codex's default
-``web_search`` tool with "web search is not supported for this request". The
-Converse bridge dropped that tool silently (Converse has no web search either),
-so this config drops every tool type the endpoint rejects the same way. The
-supported set is the one bedrock-runtime's own validation error names.
+Tools: bedrock-runtime hosts Web Search on the Responses API, so ``web_search``
+is forwarded. Other unsupported server-side tool types (such as ``file_search``
+and ``image_generation``) are still dropped the same way the Converse bridge
+dropped them. The supported set matches what bedrock-runtime accepts.
 
 Parity with the Converse bridge on what it used to accept: ``background`` never
 reached Converse (the bridge answered synchronously), while bedrock-runtime rejects
@@ -75,7 +74,7 @@ BEDROCK_RUNTIME_OPENAI_BASE_SUFFIXES: Final = (
     "/v1",
 )
 BEDROCK_RUNTIME_SUPPORTED_RESPONSE_TOOL_TYPES: Final = frozenset(
-    {"function", "mcp", "custom", "apply_patch", "namespace", "tool_search", "computer"}
+    {"function", "mcp", "custom", "apply_patch", "namespace", "tool_search", "computer", "web_search"}
 )
 BEDROCK_RUNTIME_UNSUPPORTED_RESPONSE_PARAMS: Final = frozenset({"background"})
 REMOTE_IMAGE_URL_SCHEMES: Final = ("http://", "https://")
@@ -248,10 +247,10 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
 
     def validate_environment(
         self,
-        headers: dict,  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
+        headers: dict[str, object],  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
         model: str,
         litellm_params: GenericLiteLLMParams | None,
-    ) -> dict:  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
+    ) -> dict[str, object]:  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
         api_key: Final = litellm_params.api_key if litellm_params is not None else None
         bearer: Final = resolve_bedrock_bearer_token(api_key)
         if not bearer:
@@ -260,7 +259,7 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
 
     def sign_request(
         self,
-        headers: dict,  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
+        headers: dict[str, object],  # mutable-ok: signature fixed by the BaseResponsesAPIConfig override contract
         optional_params: dict,  # mutable-ok: same
         request_data: dict,  # mutable-ok: same
         api_base: str,
@@ -268,7 +267,7 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
         model: str | None = None,
         stream: bool | None = None,
         fake_stream: bool | None = None,
-    ) -> "tuple[dict, bytes | None]":  # mutable-ok: signature fixed by the override contract
+    ) -> "tuple[dict[str, object], bytes | None]":  # mutable-ok: signature fixed by the override contract
         if resolve_bedrock_bearer_token(api_key):
             # Bedrock API keys are Bearer credentials; SigV4 on top would be wrong.
             return headers, None
@@ -288,7 +287,7 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
         response_api_optional_params: ResponsesAPIOptionalRequestParams,
         model: str,
         drop_params: bool,
-    ) -> dict:  # mutable-ok: signature fixed by the override contract
+    ) -> dict[str, object]:  # mutable-ok: signature fixed by the override contract
         mapped: Final = super().map_openai_params(
             response_api_optional_params=response_api_optional_params, model=model, drop_params=drop_params
         )
@@ -320,10 +319,10 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
         self,
         model: str,
         input: "str | ResponseInputParam",
-        response_api_optional_request_params: dict,  # mutable-ok: signature fixed by the override contract
+        response_api_optional_request_params: dict[str, object],  # mutable-ok: signature fixed by the override contract
         litellm_params: GenericLiteLLMParams,
         headers: dict,  # mutable-ok: same
-    ) -> dict:  # mutable-ok: same
+    ) -> dict[str, object]:  # mutable-ok: same
         inlined: Final = MappingProxyType({url: self.fetch_image(url) for url in collect_remote_image_urls(input)})
         return self._transform_inlined_request(
             model=model,
@@ -337,10 +336,10 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
         self,
         model: str,
         input: "str | ResponseInputParam",
-        response_api_optional_request_params: dict,  # mutable-ok: signature fixed by the override contract
+        response_api_optional_request_params: dict[str, object],  # mutable-ok: signature fixed by the override contract
         litellm_params: GenericLiteLLMParams,
-        headers: dict,  # mutable-ok: same
-    ) -> dict:  # mutable-ok: same
+        headers: dict[str, object],  # mutable-ok: same
+    ) -> dict[str, object]:  # mutable-ok: same
         remote_urls: Final = collect_remote_image_urls(input)
         data_uris: Final = await asyncio.gather(*(self.async_fetch_image(url) for url in remote_urls))
         return self._transform_inlined_request(
@@ -355,10 +354,10 @@ class BedrockOpenAIResponsesConfig(BaseAWSLLM, OpenAIResponsesAPIConfig):
         self,
         model: str,
         input: "str | ResponseInputParam",
-        response_api_optional_request_params: dict,  # mutable-ok: signature fixed by the override contract
+        response_api_optional_request_params: dict[str, object],  # mutable-ok: signature fixed by the override contract
         litellm_params: GenericLiteLLMParams,
         headers: dict,  # mutable-ok: same
-    ) -> dict:  # mutable-ok: same
+    ) -> dict[str, object]:  # mutable-ok: same
         normalized_input, rewritten_types = normalize_codex_input_items(
             input, keep_encrypted_agent_messages=self.supports_encrypted_agent_messages()
         )
