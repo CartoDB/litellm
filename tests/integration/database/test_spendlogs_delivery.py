@@ -1105,49 +1105,6 @@ async def test_a_delivery_the_rust_writer_stores_is_due_on_a_database_behind_utc
 
 
 @pytest.mark.asyncio
-async def test_a_delivery_the_rust_writer_stores_is_due_on_a_database_behind_utc(
-    delivery_database: psycopg.Connection[tuple[object, ...]],
-) -> None:
-    from psycopg.types.json import Jsonb
-
-    name: Final = delivery_database.info.dbname
-    delivery_database.execute(f"ALTER DATABASE \"{name}\" SET timezone = 'America/Los_Angeles'")
-    delivery_database.execute("CREATE TABLE totals (spend float8 NOT NULL)")
-    delivery_database.execute("INSERT INTO totals VALUES (0)")
-    delivery_database.execute("SET TimeZone = 'UTC'")
-    _insert(delivery_database, (_row("utc"),), ledger=False)
-    delivery_database.execute(
-        _RUST_DELIVERY_INSERT.read_text().replace("$1", "%s"),
-        (
-            Jsonb(
-                [
-                    {
-                        "delivery_id": "utc",
-                        "request_id": "utc",
-                        "accounting_payload": dict(_row("utc")),
-                        "is_batch": False,
-                    }
-                ]
-            ),
-        ),
-    )
-
-    async def apply(transaction: LedgerTransaction, rows: tuple[DeliveryProjection, ...]) -> None:
-        await transaction.execute_raw("UPDATE totals SET spend = spend + $1::float8", float(str(rows[0].row["spend"])))
-
-    url: Final = urlunsplit(urlsplit(os.environ["DATABASE_URL"])._replace(path=f"/{name}"))
-    client: Final = Prisma(datasource={"url": url})
-    await client.connect()
-    try:
-        assert (await client.query_raw("SHOW TimeZone"))[0]["TimeZone"] == "America/Los_Angeles"
-        result: Final = await AccountingDeliveryRepository(client).apply_pending(apply)
-    finally:
-        await client.disconnect()
-    assert result.applied == 1
-    assert delivery_database.execute("SELECT spend FROM totals").fetchone() == (0.5,)
-
-
-@pytest.mark.asyncio
 async def test_cancelled_worker_rolls_back_and_restart_applies_once(
     delivery_database: psycopg.Connection[tuple[object, ...]],
     delivery_client: Prisma,

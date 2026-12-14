@@ -412,35 +412,6 @@ class _OnRequestBatch:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class _OnRequestBatch:
-    """Starts each hook with the request's post-call Redis batch, so the counter increments ride it and a later
-    reader in the request, such as the Prometheus budget gauges, can tell whether its own charge has landed."""
-
-    spend_log: RustSpendLog
-    callback: RustHandle
-
-    def manifest(self) -> str:
-        return self.callback.manifest()
-
-    def request_state(self) -> object:
-        return self.callback.request_state()
-
-    def handle(
-        self, hook: str, fields: Mapping[str, object], call: Mapping[str, object] | None, state: object, /
-    ) -> Awaitable[object]:
-        return self.callback.handle(hook, fields, call, state)
-
-    def start(
-        self, hook: str, fields: Mapping[str, object], call: Mapping[str, object] | None, state: object, host: object, /
-    ) -> Execution:
-        from litellm.proxy.proxy_server import spend_counter_store
-
-        return self.spend_log.start(
-            hook, fields, call, host, post_call_request() if spend_counter_store.has_redis else None
-        )
-
-
 def spend_logger(writer: RustSpendLogWriter, spend_counters: NativeSpendCounters) -> RustLogger:
     spend_log: Final = RustSpendLog(writer, spend_counters, _token_redactor())
     return rust_logger(

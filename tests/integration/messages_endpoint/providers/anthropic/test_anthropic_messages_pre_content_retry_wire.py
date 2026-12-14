@@ -588,12 +588,12 @@ def _request_rows(gateway: Gateway, call_id: str) -> list[dict[str, JsonValue]]:
 
 
 @pytest.mark.parametrize(
-    ("failure", "superseded_output_tokens"),
-    ((_Failure("drop_after_message_start"), 0), (_Failure("error_frame_after_message_start", 500), 1)),
+    "failure",
+    (_Failure("drop_after_message_start"), _Failure("error_frame_after_message_start", 500)),
     ids=("transport-drop", "recoverable-error-frame"),
 )
 def test_superseded_attempt_and_its_retry_each_log_their_own_usage(
-    gateway: Gateway, tmp_path: Path, failure: _Failure, superseded_output_tokens: int
+    gateway: Gateway, tmp_path: Path, failure: _Failure
 ) -> None:
     prompt: Final = _prompt()
     attempts: Final = Attempts()
