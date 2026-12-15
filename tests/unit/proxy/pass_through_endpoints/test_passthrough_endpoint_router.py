@@ -386,6 +386,32 @@ def test_vertex_without_hint_refuses_to_guess_between_service_accounts():
     assert passthrough_router.get_vertex_credentials_from_router_deployments(model=None) is None
 
 
+def test_vertex_without_hint_sees_one_service_account_stored_as_object_and_as_json_text():
+    llm_router = litellm.Router(
+        model_list=[
+            _vertex_deployment(
+                "gemini-flash",
+                "vertex_ai/gemini-2.5-flash",
+                vertex_project="proj-one",
+                vertex_location="global",
+                vertex_credentials={"type": "service_account", "client_email": "sa@proj-one.iam"},
+            ),
+            _vertex_deployment(
+                "gemini-live",
+                "vertex_ai/gemini-live-2.5-flash",
+                vertex_project="proj-one",
+                vertex_location="global",
+                vertex_credentials='{"client_email":"sa@proj-one.iam","type":"service_account"}',
+            ),
+        ]
+    )
+    passthrough_router = _passthrough_router(llm_router)
+
+    resolved = passthrough_router.get_vertex_credentials_from_router_deployments(model=None)
+
+    assert resolved is not None and resolved.vertex_project == "proj-one"
+
+
 def test_vertex_named_credential_keeps_dict_service_account():
     service_account = {"type": "service_account", "client_email": "live@proj-db.iam"}
     CredentialAccessor.upsert_credentials(

@@ -226,14 +226,16 @@ features:
 
   - name: "Object-Valued Vertex Credentials Encrypted At Rest"
     source_prs: []
-    description: "Upstream encrypts only string values in a stored deployment's litellm_params, so a Vertex service-account key sent to /model/new as a JSON object (workspace-api's BYO Vertex payload) was stored in LiteLLM_ProxyModelTable as a plain object (sc-597315). encode_litellm_param serializes a Mapping under vertex_credentials or vertex_ai_credentials as a plain JSON string before encrypt_value_helper on every model write path: add_model_to_db (also used by master-key rotation), update_db_model, update_model and ModelRepository._encrypt_litellm_params. Decryption gives back that JSON string, which Vertex loads inline, so the read paths stay upstream's and an image without this change still reads the new rows. update_db_model and update_model also pass the stored params through encrypt_plaintext_credential_object, so a PATCH or PUT that leaves the key out encrypts a row stored as a plain object before this change. Such rows keep loading until then. The greps only prove each file keeps its call; the TestVertexCredentialObjectIsEncryptedAtRest tests and the listed test functions fail if a sync drops any call."
+    description: "Upstream encrypts only string values in a stored deployment's litellm_params, so a Vertex service-account key sent to /model/new as a JSON object (workspace-api's BYO Vertex payload) was stored in LiteLLM_ProxyModelTable as a plain object (sc-597315). encode_litellm_param serializes a Mapping under vertex_credentials or vertex_ai_credentials as a plain JSON string before encrypt_value_helper on every model write path: add_model_to_db (also used by master-key rotation), update_db_model, update_model and ModelRepository._encrypt_litellm_params. Decryption gives back that JSON string, which Vertex loads inline, so the read paths stay upstream's and an image without this change still reads the new rows. update_db_model and update_model also pass the stored params through encrypt_plaintext_credential_object, so a PATCH, or a legacy POST /model/update, that leaves the key out encrypts a row stored as a plain object before this change. Such rows keep loading until then. Because the same key can now reach the router as a plain object (config or such a row) or as JSON text, the pass-through _credential_identity compares JSON text by its parsed content, so a Vertex pass-through call without a model hint still finds one service account. The greps only prove each file keeps its call; the TestVertexCredentialObjectIsEncryptedAtRest tests and the listed test functions fail if a sync drops any call."
     files:
       - litellm/proxy/common_utils/encrypt_decrypt_utils.py
       - litellm/proxy/management_endpoints/model_management_endpoints.py
       - litellm/repositories/model_repository.py
+      - litellm/proxy/pass_through_endpoints/passthrough_endpoint_router.py
       - tests/unit/proxy/management_endpoints/test_model_management_endpoints.py
       - tests/unit/proxy/proxy_server/test_proxy_config.py
       - tests/unit/repositories/test_repositories.py
+      - tests/unit/proxy/pass_through_endpoints/test_passthrough_endpoint_router.py
     verification:
       - pattern: "def encode_litellm_param("
         file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
@@ -257,6 +259,10 @@ features:
         file: tests/unit/proxy/proxy_server/test_proxy_config.py
       - pattern: "async def test_create_model_stores_a_vertex_key_object_as_ciphertext_and_reads_it_back("
         file: tests/unit/repositories/test_repositories.py
+      - pattern: "parsed: Final = _json_object(credentials) if credentials is not None else None"
+        file: litellm/proxy/pass_through_endpoints/passthrough_endpoint_router.py
+      - pattern: "def test_vertex_without_hint_sees_one_service_account_stored_as_object_and_as_json_text("
+        file: tests/unit/proxy/pass_through_endpoints/test_passthrough_endpoint_router.py
 
   - name: "Credential Values Kept Out Of Proxy Debug Logs"
     source_prs: []
