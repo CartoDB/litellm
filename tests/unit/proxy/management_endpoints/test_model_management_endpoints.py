@@ -10247,7 +10247,18 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         assert _vertex_key_json_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
 
     @pytest.mark.asyncio
-    async def test_legacy_model_update_with_a_new_key_drops_the_old_key_stored_under_the_alias(self, monkeypatch):
+    @pytest.mark.parametrize(
+        ("stored_key", "new_key", "extra_update_params"),
+        [
+            ("vertex_ai_credentials", "vertex_credentials", {}),
+            ("vertex_ai_credentials", "vertex_credentials", {"vertex_ai_credentials": None}),
+            ("vertex_credentials", "vertex_ai_credentials", {}),
+        ],
+        ids=["old-alias-new-key", "old-alias-sent-as-null", "old-key-new-alias"],
+    )
+    async def test_legacy_model_update_with_a_new_key_drops_the_old_key(
+        self, monkeypatch, stored_key, new_key, extra_update_params
+    ):
         from litellm.proxy.management_endpoints.model_management_endpoints import update_model
 
         monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
@@ -10255,7 +10266,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         existing_row: Final = MagicMock()
         existing_row.litellm_params = {
             "model": "vertex_ai/gemini-2.5-flash",
-            "vertex_ai_credentials": dict(_VERTEX_SERVICE_ACCOUNT),
+            stored_key: dict(_VERTEX_SERVICE_ACCOUNT),
         }
         existing_row.model_dump.return_value = {
             "model_name": "byo-vertex",
@@ -10287,7 +10298,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         ):
             await update_model(
                 model_params=updateDeployment(
-                    litellm_params=updateLiteLLMParams(vertex_credentials=dict(rotated_key)),
+                    litellm_params=updateLiteLLMParams(**{new_key: dict(rotated_key), **extra_update_params}),
                     model_info=ModelInfo(id="byo-vertex-0"),
                 ),
                 user_api_key_dict=UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN),
@@ -10296,8 +10307,8 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         stored: Final = json.loads(
             mock_prisma.db.litellm_proxymodeltable.update.await_args.kwargs["data"]["litellm_params"]
         )
-        assert "vertex_ai_credentials" not in stored, f"old key kept: {sorted(stored)}"
-        assert _vertex_key_json_the_proxy_loads(stored) == rotated_key
+        assert {"vertex_credentials", "vertex_ai_credentials"} & stored.keys() == {new_key}, sorted(stored)
+        assert _vertex_key_json_the_proxy_loads(stored, new_key) == rotated_key
 
 
 class TestAddNewModelBlockedAuthGate:

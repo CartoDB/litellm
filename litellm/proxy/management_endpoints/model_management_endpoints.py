@@ -3490,21 +3490,22 @@ async def update_model(
             ### MERGE WITH EXISTING DATA ###
             _mp: Final[dict[str, object]] = model_params.litellm_params.dict()
             request_sets_credential: Final = any(_mp.get(key) is not None for key in CREDENTIAL_OBJECT_LITELLM_PARAMS)
-            unnamed_stored_credentials: Final = (
+            kept_stored_credentials: Final = (
                 {}
                 if request_sets_credential
                 else {
                     key: value
                     for key, value in _existing_litellm_params_dict.items()
-                    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and key not in _mp
+                    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and value is not None
                 }
             )
             merged_dictionary: Final = {
-                **unnamed_stored_credentials,
+                **kept_stored_credentials,
                 **{
                     key: _existing_litellm_params_dict[key] if value is None else encrypted_params[key]
                     for key, value in _mp.items()
-                    if value is not None or _existing_litellm_params_dict.get(key) is not None
+                    if value is not None
+                    or (key not in CREDENTIAL_OBJECT_LITELLM_PARAMS and _existing_litellm_params_dict.get(key) is not None)
                 },
             }
 
