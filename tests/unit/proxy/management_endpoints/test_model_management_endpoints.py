@@ -10310,6 +10310,33 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         assert {"vertex_credentials", "vertex_ai_credentials"} & stored.keys() == {new_key}, sorted(stored)
         assert _vertex_key_json_the_proxy_loads(stored, new_key) == rotated_key
 
+    @pytest.mark.parametrize("credential_key", ["vertex_credentials", "vertex_ai_credentials"])
+    @pytest.mark.parametrize(
+        ("stored_has_empty", "patch_has_empty"),
+        [(True, False), (False, True)],
+        ids=["stored-empty-on-patch", "empty-in-patch"],
+    )
+    def test_empty_vertex_credential_mapping_is_not_encrypted_to_truthy_json(
+        self, monkeypatch, credential_key, stored_has_empty, patch_has_empty
+    ):
+        from litellm.proxy.management_endpoints.model_management_endpoints import update_db_model
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
+        stored_params: Final = {credential_key: {}} if stored_has_empty else {}
+        patch_params: Final = {credential_key: {}} if patch_has_empty else {"rpm": 5}
+
+        result: Final = update_db_model(
+            db_model=Deployment(
+                model_name="byo-vertex",
+                litellm_params=LiteLLM_Params(model="vertex_ai/gemini-2.5-flash", **stored_params),
+                model_info=ModelInfo(id="byo-vertex-0"),
+            ),
+            updated_patch=updateDeployment(litellm_params=updateLiteLLMParams(**patch_params)),
+        )
+
+        stored: Final = json.loads(result["litellm_params"])
+        assert stored[credential_key] == {}
+
 
 class TestAddNewModelBlockedAuthGate:
     """Same proxy-admin-only rule patch_model applies to `blocked` must hold at create time

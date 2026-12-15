@@ -336,7 +336,7 @@ _Param: Final = TypeVar("_Param")
 
 
 def _credential_object_json(key: str, value: object) -> str | None:
-    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
+    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping) and value:
         return _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
     return None
 
