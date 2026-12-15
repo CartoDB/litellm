@@ -541,7 +541,6 @@ from litellm.proxy.common_utils.discoverable_model_filter import (
     undiscoverable_model_names,
 )
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
-    decode_litellm_param,
     decrypt_value_helper,
     encrypt_value_helper,
 )
@@ -7970,9 +7969,7 @@ class ProxyConfig:
         if not isinstance(value, str):
             return value
 
-        decrypted_value: Final = decode_litellm_param(
-            key, decrypt_value_helper(value=value, key=key, return_original_value=True)
-        )
+        decrypted_value: Final = decrypt_value_helper(value=value, key=key, return_original_value=True)
         if (
             isinstance(decrypted_value, str)
             and decrypted_value.startswith("os.environ/")

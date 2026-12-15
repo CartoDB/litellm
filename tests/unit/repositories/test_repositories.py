@@ -433,7 +433,7 @@ class TestModelRepository:
 
         stored_text: Final = repo._prisma_client.db.litellm_proxymodeltable._records["byo-vertex-0"]["litellm_params"]
         assert "repo-dummy-key" not in stored_text
-        assert model.litellm_params["vertex_credentials"] == service_account
+        assert json.loads(model.litellm_params["vertex_credentials"]) == service_account
 
     def test_table_is_wrapped_for_config_sync(self, repo):
         from litellm.proxy.common_utils.config_sync_pubsub import (

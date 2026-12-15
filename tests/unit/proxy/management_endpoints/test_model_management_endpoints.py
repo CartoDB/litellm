@@ -10093,7 +10093,7 @@ def _service_account_fields_in_clear(stored_params: Mapping[str, object]) -> lis
     return [field for field, value in _VERTEX_SERVICE_ACCOUNT.items() if json.dumps(value) in stored_text]
 
 
-def _vertex_credentials_the_proxy_loads(
+def _vertex_key_json_the_proxy_loads(
     stored_params: Mapping[str, object], credential_key: str = "vertex_credentials"
 ) -> object:
     from litellm.proxy.proxy_server import ProxyConfig
@@ -10106,12 +10106,12 @@ def _vertex_credentials_the_proxy_loads(
         blocked=False,
     )
     (loaded,) = ProxyConfig().decrypt_model_list_from_db(new_models=[row])
-    return loaded["litellm_params"][credential_key]
+    return json.loads(loaded["litellm_params"][credential_key])
 
 
 class TestVertexCredentialObjectIsEncryptedAtRest:
     """A Vertex service-account key sent as a JSON object is stored as ciphertext, like every string credential,
-    and the proxy loads it back as the same object."""
+    and decrypts to the plain JSON string that Vertex, and proxies without this change, read inline."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("credential_key", ["vertex_credentials", "vertex_ai_credentials"])
@@ -10134,7 +10134,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
             mock_prisma.db.litellm_proxymodeltable.create.call_args.kwargs["data"]["litellm_params"]
         )
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored[credential_key]!r}"
-        assert _vertex_credentials_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert _vertex_key_json_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
 
     def test_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(self, monkeypatch):
         from litellm.proxy.management_endpoints.model_management_endpoints import update_db_model
@@ -10154,7 +10154,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
 
         stored: Final = json.loads(result["litellm_params"])
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
-        assert _vertex_credentials_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert _vertex_key_json_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
 
     @pytest.mark.asyncio
     async def test_master_key_rotation_reencrypts_the_key_object_under_the_new_key(self, monkeypatch):
@@ -10172,7 +10172,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
 
         monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-after-rotation")
         assert _service_account_fields_in_clear(rotated.litellm_params) == []
-        assert _vertex_credentials_the_proxy_loads(rotated.litellm_params) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert _vertex_key_json_the_proxy_loads(rotated.litellm_params) == dict(_VERTEX_SERVICE_ACCOUNT)
 
     @pytest.mark.asyncio
     async def test_legacy_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(
@@ -10223,7 +10223,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
             mock_prisma.db.litellm_proxymodeltable.update.await_args.kwargs["data"]["litellm_params"]
         )
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
-        assert _vertex_credentials_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert _vertex_key_json_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
 
 
 class TestAddNewModelBlockedAuthGate:

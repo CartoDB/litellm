@@ -3756,35 +3756,6 @@ def test_ProxyConfig_decrypt_model_list_from_db_loads_a_vertex_key_object_stored
     assert loaded["litellm_params"]["vertex_credentials"] == service_account
 
 
-def test_ProxyConfig__add_deployment_keeps_a_vertex_key_string_that_only_looks_like_an_encrypted_object(
-    monkeypatch,
-):
-    from litellm.proxy.common_utils.encrypt_decrypt_utils import ENCRYPTED_JSON_PREFIX
-
-    monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-lookalike")
-    fake_router = MagicMock()
-    fake_router.apply = MagicMock(return_value=ApplyResult(version=1, upserted=[True]))
-    monkeypatch.setattr("litellm.proxy.proxy_server.llm_router", fake_router)
-    lookalike: Final = ENCRYPTED_JSON_PREFIX + "{not json"
-    rows: Final = [
-        SimpleNamespace(
-            model_id=model_id,
-            model_name=model_id,
-            model_info={"id": model_id},
-            litellm_params={"model": "vertex_ai/gemini-2.5-flash", "vertex_credentials": encrypt_value_helper(value)},
-            blocked=False,
-        )
-        for model_id, value in (("lookalike", lookalike), ("ordinary", '{"type": "service_account"}'))
-    ]
-
-    added: Final = ProxyConfig()._add_deployment(db_models=rows)
-
-    loaded: Final = [
-        call.args[0].upsert[0].litellm_params.vertex_credentials for call in fake_router.apply.call_args_list
-    ]
-    assert (added, loaded) == (2, [lookalike, '{"type": "service_account"}'])
-
-
 def test_ProxyConfig__add_deployment_resolves_env_refs_for_aws_bedrock_auth_params(
     monkeypatch,
 ):

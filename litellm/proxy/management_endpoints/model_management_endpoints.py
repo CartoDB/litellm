@@ -83,7 +83,6 @@ from litellm.proxy.common_utils.credential_hydration import (
     write_touches_federation_surface,
 )
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
-    decode_litellm_param,
     decrypt_value_helper,
     encode_litellm_param,
     encrypt_value_helper,
@@ -562,10 +561,7 @@ def _decrypted_litellm_params(litellm_params: GenericLiteLLMParams) -> Mapping[s
     return MappingProxyType(
         {
             name: (
-                decode_litellm_param(
-                    name,
-                    decrypt_value_helper(value=value, key=name, exception_type="debug", return_original_value=True),
-                )
+                decrypt_value_helper(value=value, key=name, exception_type="debug", return_original_value=True)
                 if isinstance(value, str)
                 else value
             )

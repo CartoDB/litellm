@@ -330,7 +330,6 @@ def decrypt_value(value: bytes, signing_key: str) -> str:
         raise e
 
 
-ENCRYPTED_JSON_PREFIX: Final = "litellm_json::"
 _JSON_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
 _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 _Param: Final = TypeVar("_Param")
@@ -338,19 +337,8 @@ _Param: Final = TypeVar("_Param")
 
 def encode_litellm_param(key: str, value: _Param) -> _Param | str:
     if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
-        return ENCRYPTED_JSON_PREFIX + _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
+        return _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
     return value
-
-
-def decode_litellm_param(key: str, decrypted: object) -> object:
-    if key not in _JSON_OBJECT_LITELLM_PARAMS or not isinstance(decrypted, str):
-        return decrypted
-    if not decrypted.startswith(ENCRYPTED_JSON_PREFIX):
-        return decrypted
-    try:
-        return _JSON_OBJECT.validate_json(decrypted.removeprefix(ENCRYPTED_JSON_PREFIX))
-    except ValidationError:
-        return decrypted
 
 
 class SecretMapDecodeError(RuntimeError):
