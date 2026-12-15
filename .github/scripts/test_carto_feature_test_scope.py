@@ -59,3 +59,15 @@ def test_no_mirrored_paths_yields_nothing_even_with_deselections(repo: Path) -> 
         repo, ["tests/test_litellm/other/test_a.py"], ["litellm/llms/x.py"], "tests/test_litellm/a.py::t\n"
     )
     assert pytest_args(manifest, deselect) == ()
+
+
+def test_module_with_matching_test_subdir_prefers_it_over_parent_dir(repo: Path) -> None:
+    manifest, deselect = make_tree(
+        repo,
+        [
+            "tests/unit/proxy/test_unrelated.py",
+            "tests/unit/proxy/proxy_server/test_proxy_config.py",
+        ],
+        ["litellm/proxy/proxy_server.py"],
+    )
+    assert pytest_args(manifest, deselect) == ("tests/unit/proxy/proxy_server",)

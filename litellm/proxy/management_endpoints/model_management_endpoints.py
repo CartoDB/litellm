@@ -83,7 +83,10 @@ from litellm.proxy.common_utils.credential_hydration import (
     write_touches_federation_surface,
 )
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
+    CREDENTIAL_OBJECT_LITELLM_PARAMS,
     decrypt_value_helper,
+    encode_litellm_param,
+    encrypt_plaintext_credential_object,
     encrypt_value_helper,
 )
 from litellm.proxy.common_utils.model_listing_utils import CallerAliases
@@ -610,11 +613,12 @@ def _encrypted_litellm_params(
     incoming_params: GenericLiteLLMParams | None,
     existing_params: GenericLiteLLMParams | None,
 ) -> Mapping[str, object]:
+    # CARTO PATCH: upstream folded both write paths into this helper, so object-valued credentials are encoded here
     return {
         name: (
             _effective_complexity_router_config(incoming_params, existing_params)
             if name == "complexity_router_config"
-            else encrypt_value_helper(value)
+            else encrypt_value_helper(encode_litellm_param(name, value))
         )
         for name, value in dumped.items()
     }
@@ -1568,7 +1572,9 @@ def update_db_model(
         _raise_if_ptu_cost_attribution_disabled(updated_patch.model_info.model_dump(exclude_none=True))
     merged_model_name: Final = updated_patch.model_name or db_model.model_name
     stored_litellm_params: Final = db_model.litellm_params.model_dump(exclude_none=True, exclude_unset=True)
-    merged_litellm_params: Final = dict(stored_litellm_params)
+    merged_litellm_params: Final = {
+        k: encrypt_plaintext_credential_object(k, v) for k, v in stored_litellm_params.items()
+    }
     stored_model_info: Final = _dump_without_none(db_model.model_info)
     echoed_pricing: Final = echoed_cost_map_pricing_fields(stored_model_info)
     merged_model_info: Final[dict[str, object]] = {
@@ -2210,7 +2216,9 @@ async def add_model_to_db(
     _original_litellm_model_name: Final = model_params.litellm_params.model
     for k, v in _litellm_params_dict.items():
         encrypted_value = (
-            encrypt_value_helper(value=v, new_encryption_key=new_encryption_key) if isinstance(v, str) else v
+            encrypt_value_helper(value=encoded_value, new_encryption_key=new_encryption_key)
+            if isinstance(encoded_value := encode_litellm_param(k, v), str)
+            else encoded_value
         )
         model_params.litellm_params[k] = encrypted_value
     _data: Final[dict] = {
@@ -3555,7 +3563,9 @@ async def update_model(
             existing_model_row: Final = cast(  # cast-ok: prisma types Json columns as `str`; the driver parses them
                 "_ExistingModelRow", _existing_litellm_params
             )
-            _existing_litellm_params_dict: Final = dict(existing_model_row.litellm_params)
+            _existing_litellm_params_dict: Final = {
+                k: encrypt_plaintext_credential_object(k, v) for k, v in existing_model_row.litellm_params.items()
+            }
 
             if model_params.litellm_params is None:
                 raise Exception("litellm_params not provided")
@@ -3571,10 +3581,24 @@ async def update_model(
 
             ### MERGE WITH EXISTING DATA ###
             _mp: Final[dict[str, object]] = model_params.litellm_params.dict()
+            request_sets_credential: Final = any(_mp.get(key) is not None for key in CREDENTIAL_OBJECT_LITELLM_PARAMS)
+            kept_stored_credentials: Final = (
+                {}
+                if request_sets_credential
+                else {
+                    key: value
+                    for key, value in _existing_litellm_params_dict.items()
+                    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and value is not None
+                }
+            )
             merged_dictionary: Final = {
-                key: _existing_litellm_params_dict[key] if value is None else encrypted_params[key]
-                for key, value in _mp.items()
-                if value is not None or _existing_litellm_params_dict.get(key) is not None
+                **kept_stored_credentials,
+                **{
+                    key: _existing_litellm_params_dict[key] if value is None else encrypted_params[key]
+                    for key, value in _mp.items()
+                    if value is not None
+                    or (key not in CREDENTIAL_OBJECT_LITELLM_PARAMS and _existing_litellm_params_dict.get(key) is not None)
+                },
             }
 
             base_update: Final[PrismaCompatibleUpdateDBModel] = {

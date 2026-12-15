@@ -25,11 +25,13 @@ def mirrored_path(feature_file: str, root: Path) -> Path | None:
     parts: Final = PurePosixPath(feature_file).parts
     if parts[0] != "litellm":
         return None
+    stem: Final = PurePosixPath(parts[-1]).stem
     if len(parts) == 2:
-        test_file: Final = root / f"test_{PurePosixPath(parts[1]).stem}.py"
+        test_file: Final = root / f"test_{stem}.py"
         return test_file if test_file.is_file() else None
-    candidates: Final = (root.joinpath(*parts[1:depth]) for depth in range(len(parts) - 1, 1, -1))
-    return next((candidate for candidate in candidates if candidate.is_dir()), None)
+    stem_dir: Final = (root.joinpath(*parts[1:-1], stem),) if stem != "__init__" else ()
+    ancestors: Final = (root.joinpath(*parts[1:depth]) for depth in range(len(parts) - 1, 1, -1))
+    return next((candidate for candidate in (*stem_dir, *ancestors) if candidate.is_dir()), None)
 
 
 def feature_files(manifest: Path) -> Iterable[str]:

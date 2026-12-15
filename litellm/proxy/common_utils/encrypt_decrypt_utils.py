@@ -229,7 +229,7 @@ def encrypt_value_helper(value: object, new_encryption_key: str | None = None) -
             return encrypted_value
 
         verbose_proxy_logger.debug(
-            "Invalid value type passed to encrypt_value: %s for Value: %s\n Value must be a string", type(value), value
+            "Invalid value type passed to encrypt_value: %s\n Value must be a string", type(value)
         )
         # if it's not a string - do not encrypt it and return the value
         return value
@@ -339,6 +339,27 @@ def decrypt_value(value: bytes, signing_key: str) -> str:
         return plaintext
     except Exception as e:
         raise e
+
+
+CREDENTIAL_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
+_JSON_OBJECT: Final = TypeAdapter(dict[str, object])
+_Param: Final = TypeVar("_Param")
+
+
+def _credential_object_json(key: str, value: object) -> str | None:
+    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping) and value:
+        return _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
+    return None
+
+
+def encode_litellm_param(key: str, value: _Param) -> _Param | str:
+    encoded: Final = _credential_object_json(key, value)
+    return value if encoded is None else encoded
+
+
+def encrypt_plaintext_credential_object(key: str, value: object) -> object:
+    encoded: Final = _credential_object_json(key, value)
+    return value if encoded is None else encrypt_value_helper(encoded)
 
 
 class SecretMapDecodeError(RuntimeError):
