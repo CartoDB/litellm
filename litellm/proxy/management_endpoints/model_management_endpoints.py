@@ -83,6 +83,7 @@ from litellm.proxy.common_utils.credential_hydration import (
     write_touches_federation_surface,
 )
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
+    CREDENTIAL_OBJECT_LITELLM_PARAMS,
     decrypt_value_helper,
     encode_litellm_param,
     encrypt_plaintext_credential_object,
@@ -3488,10 +3489,18 @@ async def update_model(
 
             ### MERGE WITH EXISTING DATA ###
             _mp: Final[dict[str, object]] = model_params.litellm_params.dict()
+            unnamed_stored_credentials: Final = {
+                key: value
+                for key, value in _existing_litellm_params_dict.items()
+                if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and key not in _mp
+            }
             merged_dictionary: Final = {
-                key: _existing_litellm_params_dict[key] if value is None else encrypted_params[key]
-                for key, value in _mp.items()
-                if value is not None or _existing_litellm_params_dict.get(key) is not None
+                **unnamed_stored_credentials,
+                **{
+                    key: _existing_litellm_params_dict[key] if value is None else encrypted_params[key]
+                    for key, value in _mp.items()
+                    if value is not None or _existing_litellm_params_dict.get(key) is not None
+                },
             }
 
             base_update: Final[PrismaCompatibleUpdateDBModel] = {

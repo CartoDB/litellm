@@ -330,13 +330,13 @@ def decrypt_value(value: bytes, signing_key: str) -> str:
         raise e
 
 
-_JSON_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
+CREDENTIAL_OBJECT_LITELLM_PARAMS: Final = frozenset({"vertex_credentials", "vertex_ai_credentials"})
 _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 _Param: Final = TypeVar("_Param")
 
 
 def _credential_object_json(key: str, value: object) -> str | None:
-    if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
+    if key in CREDENTIAL_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
         return _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
     return None
 
