@@ -3,6 +3,7 @@ from typing import Final, Literal
 
 import httpx
 import pytest
+from google.auth.exceptions import MalformedError
 import respx
 
 import litellm
@@ -125,3 +126,14 @@ def test_vertex_fine_tuning_job_without_credentials_still_uses_ambient_credentia
 ) -> None:
     with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
         _create_vertex_fine_tuning_job({})
+
+
+def test_vertex_fine_tuning_job_reads_the_vertex_ai_credentials_alias_instead_of_using_ambient_credentials(
+    ambient_google_credentials_refused: str,
+) -> None:
+    alias: Final = {"vertex_ai_credentials": {"type": "service_account", "project_id": "sc-597314-project"}}
+
+    with pytest.raises(MalformedError) as raised:
+        _create_vertex_fine_tuning_job(alias)
+
+    assert ambient_google_credentials_refused not in str(raised.value)

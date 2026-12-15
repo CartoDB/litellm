@@ -30,6 +30,7 @@ from types import MappingProxyType
 from unittest.mock import MagicMock, patch
 
 import pytest
+from google.auth.exceptions import MalformedError
 
 
 import litellm
@@ -1479,3 +1480,15 @@ def test_routed_vertex_batch_with_empty_vertex_ai_credentials_fails_instead_of_u
 
     with pytest.raises(ValueError, match="The `vertex_ai_credentials` value is empty"):
         litellm.list_batches(**{key: value for key, value in credentials.items() if key != "model"})
+
+
+@pytest.mark.parametrize("operation", _VERTEX_BATCH_OPERATIONS)
+def test_vertex_batch_operation_reads_the_vertex_ai_credentials_alias_instead_of_using_ambient_credentials(
+    operation: str, ambient_google_credentials_refused: str
+) -> None:
+    alias: Final = {"vertex_ai_credentials": {"type": "service_account", "project_id": "sc-597314-project"}}
+
+    with pytest.raises(MalformedError) as raised:
+        _vertex_batch_operation(operation, alias)
+
+    assert ambient_google_credentials_refused not in str(raised.value)

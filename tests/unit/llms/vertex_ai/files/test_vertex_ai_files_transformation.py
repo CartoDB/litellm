@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+from google.auth.exceptions import MalformedError
 from pydantic import TypeAdapter
 from unittest.mock import MagicMock
 
@@ -2488,3 +2489,15 @@ def test_vertex_file_content_without_credentials_still_uses_ambient_credentials(
 
     with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
         _vertex_file_content({})
+
+
+def test_vertex_file_content_reads_the_vertex_ai_credentials_alias_instead_of_using_ambient_credentials(
+    monkeypatch: pytest.MonkeyPatch, ambient_google_credentials_refused: str
+) -> None:
+    monkeypatch.setenv("GCS_BUCKET_NAME", "sc-597314-bucket")
+    alias: Final = {"vertex_ai_credentials": {"type": "service_account", "project_id": "sc-597314-project"}}
+
+    with pytest.raises(MalformedError) as raised:
+        _vertex_file_content(alias)
+
+    assert ambient_google_credentials_refused not in str(raised.value)

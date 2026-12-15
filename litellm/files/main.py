@@ -48,6 +48,7 @@ from litellm.llms.custom_httpx.llm_http_handler import BaseLLMHTTPHandler
 from litellm.llms.openai.common_utils import get_openai_credentials
 from litellm.llms.openai.openai import FileDeleted, FileObject, OpenAIFilesAPI
 from litellm.llms.vertex_ai.files.handler import VertexAIFilesHandler
+from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
 from litellm.llms.xai.batches.handler import XAIBatchesHandler
 from litellm.llms.xai.batches.transformation import is_xai_batch_results_id
 from litellm.types.llms.openai import (
@@ -994,7 +995,7 @@ def file_content(
             vertex_ai_location: Final = (
                 optional_params.vertex_location or litellm.vertex_location or get_secret_str("VERTEXAI_LOCATION")
             )
-            vertex_credentials: Final = optional_params.vertex_credentials or get_secret_str("VERTEXAI_CREDENTIALS")
+            vertex_credentials: Final = VertexBase.safe_get_vertex_ai_credentials(optional_params.model_dump())
 
             response = vertex_ai_files_instance.file_content(
                 _is_async=_is_async,
