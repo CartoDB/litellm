@@ -1035,11 +1035,7 @@ async def _arealtime(
             litellm_metadata=session_litellm_metadata,
         )
     elif _custom_llm_provider == "vertex_ai":
-        vertex_credentials: Final = (
-            kwargs.get("vertex_credentials")
-            or kwargs.get("vertex_ai_credentials")
-            or get_secret_str("VERTEXAI_CREDENTIALS")
-        )
+        vertex_credentials: Final = VertexBase.safe_get_vertex_ai_credentials(kwargs)
         vertex_project: Final = (
             kwargs.get("vertex_project")
             or kwargs.get("vertex_ai_project")

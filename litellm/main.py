@@ -321,6 +321,7 @@ from .llms.vertex_ai.multimodal_embeddings.embedding_handler import (
 from .llms.vertex_ai.vertex_ai_partner_models.main import VertexAIPartnerModels
 from .llms.vertex_ai.vertex_embeddings.embedding_handler import VertexEmbedding
 from .llms.vertex_ai.vertex_gemma_models.main import VertexAIGemmaModels
+from .llms.vertex_ai.vertex_llm_base import VertexBase
 from .llms.vertex_ai.vertex_model_garden.main import VertexAIModelGardenModels
 from .llms.vllm.completion import handler as vllm_handler
 from .llms.watsonx.chat.handler import WatsonXChatHandler
@@ -3894,11 +3895,7 @@ def _complete_vertex_ai_beta(
         or litellm.vertex_location
         or get_secret("VERTEXAI_LOCATION")
     )
-    vertex_credentials: Final = (
-        optional_params.pop("vertex_credentials", None)
-        or optional_params.pop("vertex_ai_credentials", None)
-        or get_secret("VERTEXAI_CREDENTIALS")
-    )
+    vertex_credentials: Final = VertexBase.get_vertex_ai_credentials(optional_params)
 
     gemini_api_key: Final = (
         api_key
@@ -3961,11 +3958,7 @@ def _complete_vertex_ai(ctx: CompletionDispatchContext) -> _CompletionDispatchRe
         or litellm.vertex_location
         or get_secret("VERTEXAI_LOCATION")
     )
-    vertex_credentials: Final = (
-        optional_params.pop("vertex_credentials", None)
-        or optional_params.pop("vertex_ai_credentials", None)
-        or get_secret("VERTEXAI_CREDENTIALS")
-    )
+    vertex_credentials: Final = VertexBase.get_vertex_ai_credentials(optional_params)
 
     api_base = api_base or litellm.api_base or get_secret("VERTEXAI_API_BASE")
 
@@ -7439,11 +7432,8 @@ def embedding(
                 or get_secret_str("VERTEXAI_LOCATION")
                 or get_secret_str("VERTEX_LOCATION")
             )
-            vertex_credentials: Final = (
-                optional_params.pop("vertex_credentials", None)
-                or optional_params.pop("vertex_ai_credentials", None)
-                or get_secret_str("VERTEXAI_CREDENTIALS")
-                or get_secret_str("VERTEX_CREDENTIALS")
+            vertex_credentials: Final = VertexBase.get_vertex_ai_credentials(optional_params) or get_secret_str(
+                "VERTEX_CREDENTIALS"
             )
 
             api_base = (

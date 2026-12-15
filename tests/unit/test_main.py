@@ -18,6 +18,7 @@ from typing import Final, Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+import openai
 import pytest
 import respx
 from openai import APITimeoutError, AsyncOpenAI, OpenAI
@@ -11688,3 +11689,83 @@ def test_supplied_openai_client_base_url_decides_data_residency(monkeypatch: pyt
         )
 
     assert captured["logging_obj"].litellm_params.get("data_residency") is None
+
+
+_SERVICE_ACCOUNT_SHAPED: Final = {"type": "service_account", "project_id": "sc-597314-project"}
+_EMPTY_VERTEX_CREDENTIALS_CASES: Final = (
+    pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+    pytest.param({"vertex_credentials": ""}, "vertex_credentials", id="vertex_credentials_empty_string"),
+    pytest.param({"vertex_ai_credentials": {}}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_object"),
+    pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    pytest.param(
+        {"vertex_credentials": "", "vertex_ai_credentials": _SERVICE_ACCOUNT_SHAPED},
+        "vertex_credentials",
+        id="empty_beside_configured_alias",
+    ),
+)
+
+
+def _vertex_call(route: str, credentials: Mapping[str, object]) -> object:
+    if route == "embedding":
+        return litellm.embedding(
+            model="vertex_ai/text-embedding-005",
+            input=["hi"],
+            vertex_project="sc-597314-project",
+            vertex_location="us-central1",
+            **credentials,
+        )
+    return litellm.completion(
+        model=route,
+        messages=[{"role": "user", "content": "hi"}],
+        vertex_project="sc-597314-project",
+        vertex_location="us-east5",
+        **credentials,
+    )
+
+
+_VERTEX_ROUTES: Final = (
+    "vertex_ai/gemini-2.5-flash",
+    "vertex_ai/claude-sonnet-4-5",
+    "vertex_ai_beta/gemini-2.5-flash",
+    "embedding",
+)
+
+
+@pytest.mark.parametrize("route", _VERTEX_ROUTES)
+@pytest.mark.parametrize(("credentials", "empty_key"), _EMPTY_VERTEX_CREDENTIALS_CASES)
+def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
+    route: str, credentials: Mapping[str, object], empty_key: str, ambient_google_credentials_refused: str
+) -> None:
+    with pytest.raises(openai.APIError) as raised:
+        _vertex_call(route, credentials)
+
+    assert f"The `{empty_key}` value is empty" in str(raised.value), str(raised.value)
+
+
+@pytest.mark.parametrize("route", _VERTEX_ROUTES)
+@pytest.mark.parametrize("credentials", [{}, {"vertex_credentials": None}], ids=["no_key", "none"])
+def test_vertex_call_without_credentials_still_uses_ambient_credentials(
+    route: str, credentials: Mapping[str, object], ambient_google_credentials_refused: str
+) -> None:
+    with pytest.raises(openai.APIError) as raised:
+        _vertex_call(route, credentials)
+
+    assert ambient_google_credentials_refused in str(raised.value), str(raised.value)
+
+
+@pytest.mark.parametrize("empty", [{}, ""], ids=["empty_object", "empty_string"])
+async def test_health_check_of_vertex_deployment_with_empty_credentials_reports_them_as_empty(
+    empty: object, ambient_google_credentials_refused: str
+) -> None:
+    result: Final = await litellm.ahealth_check(
+        model_params={
+            "model": "vertex_ai/gemini-2.5-flash",
+            "vertex_project": "sc-597314-project",
+            "vertex_location": "us-central1",
+            "vertex_credentials": empty,
+        },
+        mode="chat",
+        prompt="test",
+    )
+
+    assert "The `vertex_credentials` value is empty" in result["error"], result["error"]

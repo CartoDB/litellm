@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import traceback
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from threading import Event
 from typing import Final, Literal
@@ -2710,3 +2711,41 @@ async def test_evicted_credentials_finish_refresh_without_being_readmitted(
         assert (target, "target") not in vertex._credentials_project_mapping
         assert vertex.get_access_token(target, "target") == (f"token-{limit + 2}", "target")
         assert len(vertex._credentials_project_mapping) == limit
+
+
+_VERTEX_CREDENTIALS_RESOLVERS: Final = (
+    pytest.param(VertexBase.get_vertex_ai_credentials, id="get"),
+    pytest.param(VertexBase.safe_get_vertex_ai_credentials, id="safe_get"),
+)
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize("resolve", _VERTEX_CREDENTIALS_RESOLVERS)
+@pytest.mark.parametrize(
+    ("params", "empty_key"),
+    [
+        pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+        pytest.param({"vertex_credentials": ""}, "vertex_credentials", id="vertex_credentials_empty_string"),
+        pytest.param({"vertex_ai_credentials": {}}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+        pytest.param(
+            {"vertex_credentials": {"type": "service_account"}, "vertex_ai_credentials": ""},
+            "vertex_ai_credentials",
+            id="empty_alias_beside_configured_credentials",
+        ),
+    ],
+)
+def test_vertex_credentials_resolvers_reject_explicitly_empty_credentials(
+    resolve: Callable[[dict[str, object]], str | None], params: dict[str, object], empty_key: str
+) -> None:
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        resolve(dict(params))
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize("resolve", _VERTEX_CREDENTIALS_RESOLVERS)
+@pytest.mark.parametrize("params", [{}, {"vertex_credentials": None}], ids=["no_key", "none"])
+def test_vertex_credentials_resolvers_leave_unconfigured_credentials_to_the_ambient_fallback(
+    resolve: Callable[[dict[str, object]], str | None], params: dict[str, object]
+) -> None:
+    assert resolve(dict(params)) is None

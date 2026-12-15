@@ -3,6 +3,7 @@ from typing import Final, Literal
 
 import httpx
 import pytest
+from google.auth.exceptions import MalformedError
 import respx
 
 import litellm
@@ -92,3 +93,47 @@ async def test_create_with_api_version_reaches_the_provider_and_only_azure_gets_
     assert isinstance(job, LiteLLMFineTuningJob)
     assert job.id == PROVIDER_JOB["id"]
     assert sent.calls.last.request.url.params.get("api-version") == sent_api_version
+
+
+def _create_vertex_fine_tuning_job(credentials: dict[str, object]) -> object:
+    return litellm.create_fine_tuning_job(
+        model="gemini-2.5-flash",
+        training_file="gs://sc-597314-bucket/train.jsonl",
+        custom_llm_provider="vertex_ai",
+        vertex_project="sc-597314-project",
+        vertex_location="us-central1",
+        **credentials,
+    )
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_refused")
+@pytest.mark.parametrize(
+    ("credentials", "empty_key"),
+    [
+        pytest.param({"vertex_credentials": {}}, "vertex_credentials", id="vertex_credentials_empty_object"),
+        pytest.param({"vertex_ai_credentials": ""}, "vertex_ai_credentials", id="vertex_ai_credentials_empty_string"),
+    ],
+)
+def test_vertex_fine_tuning_job_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials(
+    credentials: dict[str, object], empty_key: str
+) -> None:
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        _create_vertex_fine_tuning_job(credentials)
+
+
+def test_vertex_fine_tuning_job_without_credentials_still_uses_ambient_credentials(
+    ambient_google_credentials_refused: str,
+) -> None:
+    with pytest.raises(RuntimeError, match=ambient_google_credentials_refused):
+        _create_vertex_fine_tuning_job({})
+
+
+def test_vertex_fine_tuning_job_reads_the_vertex_ai_credentials_alias_instead_of_using_ambient_credentials(
+    ambient_google_credentials_refused: str,
+) -> None:
+    alias: Final = {"vertex_ai_credentials": {"type": "service_account", "project_id": "sc-597314-project"}}
+
+    with pytest.raises(MalformedError) as raised:
+        _create_vertex_fine_tuning_job(alias)
+
+    assert ambient_google_credentials_refused not in str(raised.value)

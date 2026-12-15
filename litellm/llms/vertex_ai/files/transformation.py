@@ -1151,7 +1151,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
     ) -> dict:
         if not api_key:
             api_key, _ = self.get_access_token(
-                credentials=litellm_params.get("vertex_credentials"),
+                credentials=self.safe_get_vertex_ai_credentials(litellm_params),
                 project_id=litellm_params.get("vertex_project"),
             )
             if not api_key:
