@@ -335,16 +335,20 @@ _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 _Param: Final = TypeVar("_Param")
 
 
-def encode_litellm_param(key: str, value: _Param) -> _Param | str:
+def _credential_object_json(key: str, value: object) -> str | None:
     if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
         return _JSON_OBJECT.dump_json(_JSON_OBJECT.validate_python(value)).decode()
-    return value
+    return None
+
+
+def encode_litellm_param(key: str, value: _Param) -> _Param | str:
+    encoded: Final = _credential_object_json(key, value)
+    return value if encoded is None else encoded
 
 
 def encrypt_plaintext_credential_object(key: str, value: object) -> object:
-    if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
-        return encrypt_value_helper(encode_litellm_param(key, value))
-    return value
+    encoded: Final = _credential_object_json(key, value)
+    return value if encoded is None else encrypt_value_helper(encoded)
 
 
 class SecretMapDecodeError(RuntimeError):
