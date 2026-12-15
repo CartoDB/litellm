@@ -10246,6 +10246,59 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored[credential_key]!r}"
         assert _vertex_key_json_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
 
+    @pytest.mark.asyncio
+    async def test_legacy_model_update_with_a_new_key_drops_the_old_key_stored_under_the_alias(self, monkeypatch):
+        from litellm.proxy.management_endpoints.model_management_endpoints import update_model
+
+        monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
+        rotated_key: Final = {**_VERTEX_SERVICE_ACCOUNT, "private_key_id": "rotated-key-id"}
+        existing_row: Final = MagicMock()
+        existing_row.litellm_params = {
+            "model": "vertex_ai/gemini-2.5-flash",
+            "vertex_ai_credentials": dict(_VERTEX_SERVICE_ACCOUNT),
+        }
+        existing_row.model_dump.return_value = {
+            "model_name": "byo-vertex",
+            "litellm_params": existing_row.litellm_params,
+            "model_info": {"id": "byo-vertex-0"},
+        }
+        existing_row.model_dump_json.return_value = "{}"
+        updated_row: Final = MagicMock()
+        updated_row.model_dump_json.return_value = "{}"
+        mock_prisma: Final = MagicMock()
+        mock_prisma.db.litellm_proxymodeltable.find_unique = AsyncMock(return_value=existing_row)
+        mock_prisma.db.litellm_proxymodeltable.update = AsyncMock(return_value=updated_row)
+        mock_router: Final = MagicMock()
+        mock_router.registry.return_value.names.return_value = ["byo-vertex-0"]
+
+        with (
+            patch("litellm.proxy.proxy_server.prisma_client", mock_prisma),
+            patch("litellm.proxy.proxy_server.llm_router", mock_router),
+            patch("litellm.proxy.proxy_server.store_model_in_db", True),
+            patch("litellm.proxy.proxy_server.premium_user", True),
+            patch(  # test-quality-ok: [TQ008] stubs the auth gate so the test observes only what is stored
+                "litellm.proxy.management_endpoints.model_management_endpoints.ModelManagementAuthChecks.can_user_make_model_call",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(  # test-quality-ok: [TQ008] isolate persistence from router reload implementation
+                "litellm.proxy.management_endpoints.model_management_endpoints.clear_cache",
+                new=AsyncMock(return_value=ReconcileOutcome(still_desired=None, live_after=None)),
+            ),
+        ):
+            await update_model(
+                model_params=updateDeployment(
+                    litellm_params=updateLiteLLMParams(vertex_credentials=dict(rotated_key)),
+                    model_info=ModelInfo(id="byo-vertex-0"),
+                ),
+                user_api_key_dict=UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN),
+            )
+
+        stored: Final = json.loads(
+            mock_prisma.db.litellm_proxymodeltable.update.await_args.kwargs["data"]["litellm_params"]
+        )
+        assert "vertex_ai_credentials" not in stored, f"old key kept: {sorted(stored)}"
+        assert _vertex_key_json_the_proxy_loads(stored) == rotated_key
+
 
 class TestAddNewModelBlockedAuthGate:
     """Same proxy-admin-only rule patch_model applies to `blocked` must hold at create time
