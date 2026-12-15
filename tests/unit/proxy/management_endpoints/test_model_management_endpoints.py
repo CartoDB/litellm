@@ -30,7 +30,7 @@ from litellm.proxy._types import (
     ReconcileOutcome,
     UserAPIKeyAuth,
 )
-from litellm.proxy.common_utils.encrypt_decrypt_utils import encrypt_value_helper
+from litellm.proxy.common_utils.encrypt_decrypt_utils import decrypt_value_helper, encrypt_value_helper
 from litellm.proxy.management_endpoints.model_management_endpoints import (
     KubernetesPodsResponse,
     ModelManagementAuthChecks,
@@ -10136,7 +10136,18 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored[credential_key]!r}"
         assert _vertex_key_json_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
 
-    def test_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(self, monkeypatch):
+    @pytest.mark.parametrize(
+        ("credential_key", "stored_params", "patch_params"),
+        [
+            ("vertex_credentials", {}, {"vertex_credentials": dict(_VERTEX_SERVICE_ACCOUNT)}),
+            ("vertex_credentials", {"vertex_credentials": dict(_VERTEX_SERVICE_ACCOUNT)}, {"rpm": 5}),
+            ("vertex_ai_credentials", {"vertex_ai_credentials": dict(_VERTEX_SERVICE_ACCOUNT)}, {"rpm": 5}),
+        ],
+        ids=["key-in-patch", "key-stored-in-clear", "alias-stored-in-clear"],
+    )
+    def test_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(
+        self, monkeypatch, credential_key, stored_params, patch_params
+    ):
         from litellm.proxy.management_endpoints.model_management_endpoints import update_db_model
 
         monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
@@ -10144,17 +10155,18 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         result: Final = update_db_model(
             db_model=Deployment(
                 model_name="byo-vertex",
-                litellm_params=LiteLLM_Params(model="vertex_ai/gemini-2.5-flash"),
+                litellm_params=LiteLLM_Params(
+                    model="vertex_ai/gemini-2.5-flash", vertex_project=encrypt_value_helper("byo-project"), **stored_params
+                ),
                 model_info=ModelInfo(id="byo-vertex-0"),
             ),
-            updated_patch=updateDeployment(
-                litellm_params=updateLiteLLMParams(vertex_credentials=dict(_VERTEX_SERVICE_ACCOUNT))
-            ),
+            updated_patch=updateDeployment(litellm_params=updateLiteLLMParams(**patch_params)),
         )
 
         stored: Final = json.loads(result["litellm_params"])
-        assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored['vertex_credentials']!r}"
-        assert _vertex_key_json_the_proxy_loads(stored) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert _service_account_fields_in_clear(stored) == [], f"stored in clear: {stored[credential_key]!r}"
+        assert _vertex_key_json_the_proxy_loads(stored, credential_key) == dict(_VERTEX_SERVICE_ACCOUNT)
+        assert decrypt_value_helper(stored["vertex_project"], key="vertex_project") == "byo-project"
 
     @pytest.mark.asyncio
     async def test_master_key_rotation_reencrypts_the_key_object_under_the_new_key(self, monkeypatch):
@@ -10175,14 +10187,22 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         assert _vertex_key_json_the_proxy_loads(rotated.litellm_params) == dict(_VERTEX_SERVICE_ACCOUNT)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("stored_params", "update_params"),
+        [
+            ({}, {"vertex_credentials": dict(_VERTEX_SERVICE_ACCOUNT)}),
+            ({"vertex_credentials": dict(_VERTEX_SERVICE_ACCOUNT)}, {"rpm": 5}),
+        ],
+        ids=["key-in-request", "key-stored-in-clear"],
+    )
     async def test_legacy_model_update_stores_the_key_object_as_ciphertext_and_the_proxy_loads_it_back(
-        self, monkeypatch
+        self, monkeypatch, stored_params, update_params
     ):
         from litellm.proxy.management_endpoints.model_management_endpoints import update_model
 
         monkeypatch.setenv("LITELLM_SALT_KEY", "sk-salt-byo-vertex")
         existing_row: Final = MagicMock()
-        existing_row.litellm_params = {"model": "vertex_ai/gemini-2.5-flash"}
+        existing_row.litellm_params = {"model": "vertex_ai/gemini-2.5-flash", **stored_params}
         existing_row.model_dump.return_value = {
             "model_name": "byo-vertex",
             "litellm_params": existing_row.litellm_params,
@@ -10213,7 +10233,7 @@ class TestVertexCredentialObjectIsEncryptedAtRest:
         ):
             await update_model(
                 model_params=updateDeployment(
-                    litellm_params=updateLiteLLMParams(vertex_credentials=dict(_VERTEX_SERVICE_ACCOUNT)),
+                    litellm_params=updateLiteLLMParams(**update_params),
                     model_info=ModelInfo(id="byo-vertex-0"),
                 ),
                 user_api_key_dict=UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN),

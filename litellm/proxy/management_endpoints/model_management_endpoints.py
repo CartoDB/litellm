@@ -85,6 +85,7 @@ from litellm.proxy.common_utils.credential_hydration import (
 from litellm.proxy.common_utils.encrypt_decrypt_utils import (
     decrypt_value_helper,
     encode_litellm_param,
+    encrypt_plaintext_credential_object,
     encrypt_value_helper,
 )
 from litellm.proxy.common_utils.model_listing_utils import CallerAliases
@@ -1500,7 +1501,9 @@ def update_db_model(
         _raise_if_ptu_cost_attribution_disabled(updated_patch.model_info.model_dump(exclude_none=True))
     merged_model_name: Final = updated_patch.model_name or db_model.model_name
     stored_litellm_params: Final = db_model.litellm_params.model_dump(exclude_none=True, exclude_unset=True)
-    merged_litellm_params: Final = dict(stored_litellm_params)
+    merged_litellm_params: Final = {
+        k: encrypt_plaintext_credential_object(k, v) for k, v in stored_litellm_params.items()
+    }
     stored_model_info: Final = _dump_without_none(db_model.model_info)
     echoed_pricing: Final = echoed_cost_map_pricing_fields(stored_model_info)
     merged_model_info: Final[dict[str, object]] = {
@@ -3462,7 +3465,9 @@ async def update_model(
             existing_model_row: Final = cast(  # cast-ok: prisma types Json columns as `str`; the driver parses them
                 "_ExistingModelRow", _existing_litellm_params
             )
-            _existing_litellm_params_dict: Final = dict(existing_model_row.litellm_params)
+            _existing_litellm_params_dict: Final = {
+                k: encrypt_plaintext_credential_object(k, v) for k, v in existing_model_row.litellm_params.items()
+            }
 
             if model_params.litellm_params is None:
                 raise Exception("litellm_params not provided")

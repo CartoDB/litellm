@@ -341,6 +341,12 @@ def encode_litellm_param(key: str, value: _Param) -> _Param | str:
     return value
 
 
+def encrypt_plaintext_credential_object(key: str, value: object) -> object:
+    if key in _JSON_OBJECT_LITELLM_PARAMS and isinstance(value, Mapping):
+        return encrypt_value_helper(encode_litellm_param(key, value))
+    return value
+
+
 class SecretMapDecodeError(RuntimeError):
     pass
 
