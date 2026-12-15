@@ -226,7 +226,7 @@ features:
 
   - name: "Vertex Explicitly Empty Credentials Fail Instead Of Using Default Credentials"
     source_prs: []
-    description: "Upstream resolves Vertex credentials with `or` chains, so vertex_credentials or vertex_ai_credentials set to {} or \"\" fell through to the proxy's own Application Default Credentials (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty' before each such chain in the listed source files, and before native ocr/aocr, whose Rust resolver treats an empty value as unset. An empty key fails even beside a configured one. CredentialLiteLLMParams declares vertex_ai_credentials so routed file and batch calls keep an empty alias. None and a missing key still keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the tests in the listed test files fail if a sync drops one. Not covered: the /vertex_ai/* pass-through router and the standalone Rust gateway. Candidate for upstreaming."
+    description: "Upstream resolves Vertex credentials with `or` chains, so vertex_credentials or vertex_ai_credentials set to {} or \"\" fell through to the proxy's own Application Default Credentials (sc-597314). reject_empty_vertex_credentials raises 'The `<key>` value is empty'. The shared VertexBase.get_vertex_ai_credentials and safe_get_vertex_ai_credentials resolvers call it, and the completion, embedding, realtime, batch, fine-tuning, file and Vertex files paths resolve through them. Native ocr/aocr calls it directly, whose Rust resolver treats an empty value as unset. An empty key fails even beside a configured one. CredentialLiteLLMParams declares vertex_ai_credentials so routed file and batch calls keep an empty alias. None and a missing key still keep ADC, which Self-Hosted carto:: models rely on. The greps only prove each file keeps a call; the tests in the listed test files fail if a sync drops one. Not covered: the /vertex_ai/* pass-through router and the standalone Rust gateway. Candidate for upstreaming."
     files:
       - litellm/llms/vertex_ai/credentials_source.py
       - litellm/llms/vertex_ai/vertex_llm_base.py
@@ -234,6 +234,7 @@ features:
       - litellm/main.py
       - litellm/batches/main.py
       - litellm/fine_tuning/main.py
+      - litellm/files/main.py
       - litellm/realtime_api/main.py
       - litellm/ocr/dispatch.py
       - litellm/types/router.py
@@ -249,20 +250,22 @@ features:
     verification:
       - pattern: "def reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/credentials_source.py
-      - pattern: "reject_empty_vertex_credentials("
+      - pattern: "VertexBase.get_vertex_ai_credentials(optional_params)"
         file: litellm/main.py
       - pattern: "reject_empty_vertex_credentials("
         file: litellm/llms/vertex_ai/vertex_llm_base.py
-      - pattern: "reject_empty_vertex_credentials("
+      - pattern: "self.safe_get_vertex_ai_credentials(litellm_params)"
         file: litellm/llms/vertex_ai/files/transformation.py
-      - pattern: "reject_empty_vertex_credentials("
+      - pattern: "VertexBase.safe_get_vertex_ai_credentials(kwargs)"
         file: litellm/realtime_api/main.py
-      - pattern: "reject_empty_vertex_credentials("
+      - pattern: "VertexBase.safe_get_vertex_ai_credentials(optional_params.model_dump())"
         file: litellm/batches/main.py
-      - pattern: "reject_empty_vertex_credentials("
+      - pattern: "VertexBase.safe_get_vertex_ai_credentials(optional_params.model_dump())"
         file: litellm/fine_tuning/main.py
       - pattern: "reject_empty_vertex_credentials("
         file: litellm/ocr/dispatch.py
+      - pattern: "VertexBase.safe_get_vertex_ai_credentials(optional_params.model_dump())"
+        file: litellm/files/main.py
       - pattern: "vertex_ai_credentials: str | Mapping"
         file: litellm/types/router.py
       - pattern: "def test_vertex_call_with_explicitly_empty_credentials_fails_instead_of_using_ambient_credentials("
