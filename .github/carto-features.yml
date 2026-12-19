@@ -243,9 +243,7 @@ features:
         file: litellm/proxy/common_utils/encrypt_decrypt_utils.py
       - pattern: "isinstance(encoded_value := encode_litellm_param(k, v), str)"
         file: litellm/proxy/management_endpoints/model_management_endpoints.py
-      - pattern: "else encrypt_value_helper(encode_litellm_param(k, v))"
-        file: litellm/proxy/management_endpoints/model_management_endpoints.py
-      - pattern: "else encrypt_value_helper(value=encode_litellm_param(k, v))"
+      - pattern: "else encrypt_value_helper(encode_litellm_param(name, value))"
         file: litellm/proxy/management_endpoints/model_management_endpoints.py
       - pattern: "k: encrypt_plaintext_credential_object(k, v) for k, v in stored_litellm_params.items()"
         file: litellm/proxy/management_endpoints/model_management_endpoints.py
