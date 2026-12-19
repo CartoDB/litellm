@@ -4,7 +4,6 @@ import asyncio
 from datetime import datetime
 from typing import Final
 
-import orjson
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import ORJSONResponse
 from pydantic import TypeAdapter
@@ -18,6 +17,8 @@ from litellm.proxy.common_request_processing import (
     log_llm_api_exception,
     resolve_litellm_call_id,
 )
+from litellm.proxy.common_utils.error_body_call_id import JSON_OBJECT
+from litellm.proxy.common_utils.http_parsing_utils import read_request_body
 from litellm.proxy.common_utils.openai_error_payload import (
     error_status_code,
     litellm_call_id_headers,
@@ -67,8 +68,8 @@ async def rerank(
     litellm_call_id: Final = resolve_litellm_call_id(request.headers.get("x-litellm-call-id"))
     data = {"litellm_call_id": litellm_call_id}
     try:
-        body: Final = await request.body()
-        data = orjson.loads(body) | data
+        parsed: Final = JSON_OBJECT.validate_python(await read_request_body(request))
+        data = {**parsed, "litellm_call_id": litellm_call_id}
 
         # Include original request and headers in the data
         data = await add_litellm_data_to_request(
