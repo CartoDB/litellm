@@ -40,11 +40,11 @@ class ModelRepository(BaseRepository[LiteLLM_ProxyModelTable]):
 
     def _encrypt_litellm_params(self, litellm_params: Mapping[str, object]) -> Mapping[str, object]:
         """Encrypt sensitive values in litellm_params."""
-        from litellm.proxy.common_utils.encrypt_decrypt_utils import encrypt_value_helper
+        from litellm.proxy.common_utils.encrypt_decrypt_utils import encode_litellm_param, encrypt_value_helper
 
         encrypted: Final = {}
-        for key, value in litellm_params.items():
-            if isinstance(value, str):
+        for key, raw_value in litellm_params.items():
+            if isinstance(value := encode_litellm_param(key, raw_value), str):
                 encrypted[key] = encrypt_value_helper(value, new_encryption_key=self._encryption_key)
             else:
                 encrypted[key] = value

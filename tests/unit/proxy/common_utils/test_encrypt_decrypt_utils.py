@@ -198,6 +198,38 @@ def test_decrypt_failure_debug_log_omits_raw_value(monkeypatch):
     assert result == secret
 
 
+def test_non_string_value_log_omits_the_value(monkeypatch):
+    import logging
+
+    import litellm._logging as _logging_module
+    from litellm._logging import verbose_proxy_logger
+
+    monkeypatch.setattr(_logging_module, "_ENABLE_SECRET_REDACTION", False)
+    credentials: Final = {"type": "service_account", "client_email": "leak-sa@leak-project.iam.gserviceaccount.com"}
+
+    class LogRecordHandler(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.records: list[logging.LogRecord] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.records.append(record)
+
+    handler = LogRecordHandler()
+    handler.setLevel(logging.DEBUG)
+    original_level = verbose_proxy_logger.level
+    verbose_proxy_logger.setLevel(logging.DEBUG)
+    verbose_proxy_logger.addHandler(handler)
+    try:
+        encrypt_value_helper(credentials)
+        rendered = " ".join(record.getMessage() for record in handler.records)
+    finally:
+        verbose_proxy_logger.removeHandler(handler)
+        verbose_proxy_logger.setLevel(original_level)
+
+    assert "leak-sa@leak-project" not in rendered, f"raw value leaked in encrypt log: {rendered!r}"
+
+
 @pytest.mark.parametrize("use_aes", [False, True])
 def test_explicit_key_decrypt_reads_only_values_written_under_that_key(monkeypatch, use_aes: bool):
     if use_aes:

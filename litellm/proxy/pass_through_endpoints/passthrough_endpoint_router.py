@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from fastapi import HTTPException
+from pydantic import TypeAdapter, ValidationError
 
 import litellm
 from litellm._logging import verbose_router_logger
@@ -25,6 +26,8 @@ from litellm.types.router import DeploymentTypedDict, LiteLLMParamsTypedDict
 
 if TYPE_CHECKING:
     from litellm.router import Router
+
+_JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,13 +52,21 @@ def _get_str_value(values: dict[str, object] | None, key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _json_object(text: str) -> Mapping[str, object] | None:
+    try:
+        return _JSON_OBJECT.validate_json(text)
+    except ValidationError:
+        return None
+
+
 def _credential_identity(credentials: VERTEX_CREDENTIALS_TYPES | None) -> str | None:
     """
     A hashable stand-in for a credential, so two deployments can be compared for holding the same one
     """
     if isinstance(credentials, dict):
         return json.dumps(credentials, sort_keys=True)
-    return credentials
+    parsed: Final = _json_object(credentials) if credentials is not None else None
+    return credentials if parsed is None else json.dumps(parsed, sort_keys=True)
 
 
 def _resolve_oidc_reference(credential: str | None) -> str | None:
