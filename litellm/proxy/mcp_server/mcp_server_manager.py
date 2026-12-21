@@ -124,7 +124,6 @@ from litellm.proxy.mcp_server.faults.list_outcomes import (
     upstream_auth_challenge,
     upstream_insufficient_scope,
 )
-from litellm.proxy.mcp_server.faults.traversal import iter_exception_tree
 from litellm.proxy.mcp_server.interactions import bind_target
 from litellm.proxy.mcp_server.legacy_callbacks import (
     get_client_meta_for_upstream,
@@ -158,7 +157,6 @@ from litellm.proxy.mcp_server.outbound_credentials.adapter import (
     to_server_spec,
     to_subject,
 )
-from litellm.proxy.mcp_server.outbound_credentials.httpx_auth import PER_USER_OAUTH_RECOVERY_EXTENSION
 from litellm.proxy.mcp_server.outbound_credentials.oauth_token_store import (
     ReactiveOAuthTokenStore,
 )
@@ -1781,16 +1779,6 @@ def caller_authorization_fans_out(
 
 
 _caller_authorization_fans_out: Final = caller_authorization_fans_out
-
-
-def _extract_per_user_oauth_recovery_error(exc: BaseException) -> CredError | None:
-    for current in iter_exception_tree(exc):
-        response = getattr(current, "response", None)
-        if isinstance(response, (httpx.Response, httpx2.Response)):
-            recovery_error = response.extensions.get(PER_USER_OAUTH_RECOVERY_EXTENSION)
-            if isinstance(recovery_error, CredError):
-                return recovery_error
-    return None
 
 
 def _extract_upstream_auth_failure(
