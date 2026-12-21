@@ -62,8 +62,10 @@ from litellm.proxy.common_utils.http_parsing_utils import (  # noqa: F401  # leg
 from litellm.proxy.common_utils.user_api_key_cache import (
     AUTH_OBJECTS_TARGET,
     USER_NO_MCP_PERMISSION_SENTINEL,
+    UserApiKeyCache,
     get_management_object_ttl,
 )
+from litellm.proxy.db.db_lookup_gate import bounded_db_lookup
 from litellm.proxy.mcp_server.catalog import global_manager
 from litellm.proxy.mcp_server.oauth_utils import (
     get_passthrough_resource_metadata_url,
@@ -95,9 +97,10 @@ from litellm.repositories.table_repositories import (
     AgentsRepository,
     MCPServerRepository,
 )
-from litellm.rust_bridge._native import RustAuth, RustAuthSettings
+from litellm.rust_bridge._rust import RustAuth, RustAuthSettings
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
 from litellm.types.proxy.auth.auth_checks import UserNotFoundError
+from litellm.types.proxy.auth.user_api_key_auth import MCPUnsignedCaller
 
 if TYPE_CHECKING:
     from litellm.proxy.utils import PrismaClient
@@ -604,7 +607,7 @@ def _admission_failure_fallback(
         )
     ):
         verbose_logger.debug("MCP pass-through cold start: deferring admission to route 401 emitter")
-        return UserAPIKeyAuth()
+        return MCPUnsignedCaller()
     if _is_gateway_dcr_challenge_scope(
         route=request_route,
         mcp_servers=mcp_servers,
@@ -843,7 +846,7 @@ class MCPRequestHandler:
             request_route: Final = get_request_route(request)
             # Only OAuth metadata routes registered under /.well-known/ are public.
             if request_route.startswith("/.well-known/"):
-                validated_user_api_key_auth = UserAPIKeyAuth()
+                validated_user_api_key_auth = MCPUnsignedCaller()  # rebind-ok: pre-existing rebinding
             elif (
                 has_explicit_litellm_key
                 and oauth2_headers
@@ -892,7 +895,7 @@ class MCPRequestHandler:
                 and not mcp_server_auth_headers
                 and not mcp_auth_header
             ):
-                validated_user_api_key_auth = UserAPIKeyAuth()
+                validated_user_api_key_auth = MCPUnsignedCaller()  # rebind-ok: pre-existing rebinding
             elif (
                 bridge_delegate_target := MCPRequestHandler._single_dcr_bridge_delegate_target(
                     path=request_route,
@@ -1138,6 +1141,7 @@ class MCPRequestHandler:
         """
         from litellm.proxy.mcp_server.mcp_server_manager import (
             global_mcp_server_manager,
+            has_upstream_auth_boundary,
         )
         from litellm.types.mcp import MCPAuth
 
@@ -1147,7 +1151,7 @@ class MCPRequestHandler:
 
         for name in target_names:
             server = global_mcp_server_manager.get_mcp_server_by_name(name, client_ip=client_ip)
-            if server is None or server.auth_type != MCPAuth.true_passthrough:
+            if server is None or server.auth_type != MCPAuth.true_passthrough or not has_upstream_auth_boundary(server):
                 return False
         return True
 
@@ -1196,7 +1200,7 @@ class MCPRequestHandler:
             allowed: Final = frozenset(await global_mcp_server_manager.get_allowed_mcp_servers(identity))
             if all(server.server_id in allowed for server in targets):
                 return identity.model_copy(update={"mcp_forwards_caller_authorization": True})
-        return UserAPIKeyAuth().model_copy(update={"mcp_forwards_caller_authorization": True})
+        return MCPUnsignedCaller().model_copy(update={"mcp_forwards_caller_authorization": True})
 
     @staticmethod
     def _single_dcr_bridge_delegate_target(
@@ -1649,8 +1653,7 @@ class MCPRequestHandler:
             refreshed.org_id = current.org_id
         elif auth.via_virtual_key and auth.api_key and auth.api_key != LITELLM_PROXY_MASTER_KEY_ALIAS:
             current = await MCPRequestHandler._reload_admitted_key(auth.api_key, check_db_only=True)
-            refreshed.object_permission = current.object_permission
-            refreshed.object_permission_id = current.object_permission_id
+            refreshed.attach_catalog_key(current)
             refreshed.team_id = current.team_id
             refreshed.org_id = current.org_id
             refreshed.project_id = current.project_id
@@ -2996,6 +2999,11 @@ class MCPRequestHandler:
     async def _get_team_object_permission(
         user_api_key_auth: UserAPIKeyAuth | None = None,
     ) -> LiteLLM_ObjectPermissionTable | None:
+        team: Final = await MCPRequestHandler.permission_team(user_api_key_auth)
+        return team.object_permission if team is not None else None
+
+    @staticmethod
+    async def permission_team(user_api_key_auth: UserAPIKeyAuth | None) -> LiteLLM_TeamTable | None:
         from litellm.proxy.proxy_server import prisma_client
 
         verbose_logger.debug(
@@ -3007,8 +3015,7 @@ class MCPRequestHandler:
         if user_api_key_auth.team_id == UI_TEAM_ID:
             return None
 
-        team: Final = await MCPRequestHandler._read_permission_team(user_api_key_auth.team_id, user_api_key_auth)
-        return team.object_permission if team is not None else None
+        return await MCPRequestHandler._read_permission_team(user_api_key_auth.team_id, user_api_key_auth)
 
     @staticmethod
     async def _read_permission_team(team_id: str, auth: UserAPIKeyAuth | None) -> LiteLLM_TeamTable:
@@ -4514,7 +4521,8 @@ class MCPRequestHandler:
 
     # Sentinel stored in cache when an agent has no object_permission, so we
     # don't re-query the DB on every MCP request for that agent.
-    _AGENT_NO_PERMISSION_SENTINEL = "__agent_no_mcp_permission__"
+    AGENT_NO_PERMISSION_SENTINEL: Final = "__agent_no_mcp_permission__"
+    _AGENT_NO_PERMISSION_SENTINEL = AGENT_NO_PERMISSION_SENTINEL
 
     @staticmethod
     @with_service_target(AUTH_OBJECTS_TARGET)
@@ -4546,6 +4554,34 @@ class MCPRequestHandler:
         except Exception as e:  # noqa: BLE001  # entitlement unknown, not known-absent: no ceiling, as before this level
             verbose_logger.warning("Failed to resolve object_permission_id for agent %r: %s", agent_id, e)
             return None
+
+    @staticmethod
+    @with_service_target(AUTH_OBJECTS_TARGET)
+    async def agent_object_permission_id_strict(
+        agent_id: str, prisma_client: "PrismaClient", user_api_key_cache: UserApiKeyCache, *, fresh: bool
+    ) -> str | None:
+        """Cached agent_id -> object_permission_id lookup that propagates read errors so callers fail closed."""
+        cache_key: Final = AuthObject.agent_object_permission(agent_id)
+        if not fresh:
+            cached: Final[object] = _CACHED_VALUE.validate_python(
+                await user_api_key_cache.async_get_cache(key=cache_key)
+            )
+            if cached == MCPRequestHandler.AGENT_NO_PERMISSION_SENTINEL:
+                return None
+            if isinstance(cached, str) and cached:
+                return cached
+        agent_row: Final = await bounded_db_lookup(
+            AgentsRepository(prisma_client, use_writer=fresh).table.find_unique(where={"agent_id": agent_id}),
+            name="agent_link",
+        )
+        linked: Final[object] = getattr(agent_row, "object_permission_id", None) if agent_row is not None else None
+        object_permission_id: Final = linked if isinstance(linked, str) and linked else None
+        await user_api_key_cache.async_set_cache(
+            key=cache_key,
+            value=object_permission_id or MCPRequestHandler.AGENT_NO_PERMISSION_SENTINEL,
+            ttl=get_management_object_ttl(user_api_key_cache),
+        )
+        return object_permission_id
 
     @staticmethod
     async def _get_agent_object_permission(

@@ -48,9 +48,9 @@ def compute_sigv4_hmac_in_fips_provider(enabled: bool) -> None:
 def fips_build() -> bool:
     """Whether LiteLLM's Rust layer was built with the AWS-LC FIPS module, as the FIPS image builds it. A FIPS build
     runs in fips_mode, and nothing else turns fips_mode on or off."""
-    from litellm.rust_bridge import _native
+    from litellm.rust_bridge import _rust
 
-    return _native.fips_build()
+    return _rust.fips_build()
 
 
 def compute_sigv4_hmac_in_fips_provider_in_a_fips_build() -> None:

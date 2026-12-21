@@ -59,7 +59,7 @@ from litellm.proxy.proxy_server import (
 )
 from litellm.proxy.utils import evict_config_param
 from litellm.router_api import ApplyResult, RouterSettings
-from litellm.rust_bridge import _native
+from litellm.rust_bridge import _rust
 from litellm.types.router import Deployment, LiteLLM_Params
 from litellm.types.utils import CredentialItem
 from tests.unit.proxy.conftest import start_as_fips_build
@@ -324,6 +324,26 @@ async def test_proxy_config_starts_sentry_at_boot_without_request_bodies(
     init.assert_called_once()
     assert init.call_args.kwargs["max_request_body_size"] == "never"
     assert litellm_logging.sentry_sdk_instance is sentry_sdk
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("config_value", ("langfuse", "[langfuse]"), ids=("string_value", "list_value"))
+@pytest.mark.parametrize("key", ("success_callback", "failure_callback", "audit_log_callbacks"))
+async def test_proxy_config_loads_a_single_string_callback_setting_like_a_one_item_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, config_value: str
+) -> None:
+    monkeypatch.setattr(litellm, "success_callback", [])
+    monkeypatch.setattr(litellm, "failure_callback", [])
+    monkeypatch.setattr(litellm, "audit_log_callbacks", [])
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", None)
+    monkeypatch.setattr("litellm.proxy.proxy_server.store_model_in_db", False)
+    monkeypatch.delenv("LITELLM_CONFIG_BUCKET_NAME", raising=False)
+    config_file: Final = tmp_path / "callbacks.yaml"
+    config_file.write_text(f"model_list: []\nlitellm_settings:\n  {key}: {config_value}\n")
+
+    await ProxyConfig().load_config(router=None, config_file_path=str(config_file))
+
+    assert getattr(litellm, key) == ["langfuse"]
 
 
 # ---------------------------------------------------------------------------
@@ -2079,7 +2099,7 @@ async def test_ProxyConfig_get_config_reads_secrets_without_rsa_key_exchange_in_
     (tmp_path / "tls_recording_secret_manager.py").write_text(TLS_RECORDING_SECRET_MANAGER_MODULE)
     rsa_offer_log: Final = tmp_path / "rsa_offers.log"
     monkeypatch.setenv("RSA_OFFER_LOG", str(rsa_offer_log))
-    monkeypatch.setattr(_native, "fips_build", lambda: fips_build)
+    monkeypatch.setattr(_rust, "fips_build", lambda: fips_build)
 
     try:
         cfg = await ProxyConfig().get_config(config_file_path=config_file_path)
@@ -4129,11 +4149,15 @@ async def test_ProxyConfig_load_config_warns_that_a_non_flag_litellm_settings_dr
     assert caplog.text.count("is not a flag value") == 1
     assert (
         f"litellm_settings.drop_params={logged} is not a flag value, treating it as off, except for Claude Code, "
-        "Codex, and VS Code Copilot Chat requests, which keep their drop_params default on" in caplog.text
+        "Codex, VS Code Copilot Chat, and opencode requests, which keep their drop_params default on" in caplog.text
     )
     assert should_auto_drop_params_for_agentic_cli("claude-cli/2.1.299 (external, cli)", False, proxy_config)
     assert should_auto_drop_params_for_agentic_cli("codex_cli_rs/0.165.0", False, proxy_config)
     assert should_auto_drop_params_for_agentic_cli("GitHubCopilotChat/0.74.0", False, proxy_config)
+    assert should_auto_drop_params_for_agentic_cli("opencode/latest/2.4.4/cli", False, proxy_config)
+    assert should_auto_drop_params_for_agentic_cli(
+        "opencode/1.19.6 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4", False, proxy_config
+    )
     assert not should_auto_drop_params_for_agentic_cli("curl/8.5.0", False, proxy_config)
 
 
@@ -6844,7 +6868,7 @@ async def test_ProxyConfig_get_config_reads_secrets_with_the_provider_sigv4_hmac
         monkeypatch.delenv("LITELLM_FIPS_MODE", raising=False)
     else:
         monkeypatch.setenv("LITELLM_FIPS_MODE", env)
-    monkeypatch.setattr(_native, "fips_build", lambda: fips_build)
+    monkeypatch.setattr(_rust, "fips_build", lambda: fips_build)
     config_file_path: Final = _write_vault_backed_config(
         tmp_path,
         monkeypatch,

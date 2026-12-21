@@ -4,7 +4,6 @@ import asyncio
 from datetime import datetime
 from typing import Final
 
-import meteorjson
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import TypeAdapter
 
@@ -17,12 +16,16 @@ from litellm.proxy.common_request_processing import (
     log_llm_api_exception,
     resolve_litellm_call_id,
 )
+from litellm.proxy.common_utils.error_body_call_id import JSON_OBJECT
+from litellm.proxy.common_utils.http_parsing_utils import read_request_body
 from litellm.proxy.common_utils.meteorjson_response import MeteorJSONResponse
 from litellm.proxy.common_utils.openai_error_payload import (
     error_status_code,
     litellm_call_id_headers,
     openai_error_param,
     openai_error_type,
+    relayable_raised_headers,
+    under_caller_headers,
 )
 from litellm.types.utils import CallTypes
 
@@ -67,8 +70,8 @@ async def rerank(
     litellm_call_id: Final = resolve_litellm_call_id(request.headers.get("x-litellm-call-id"))
     data = {"litellm_call_id": litellm_call_id}
     try:
-        body: Final = await request.body()
-        data = meteorjson.loads(body) | data
+        parsed: Final = JSON_OBJECT.validate_python(await read_request_body(request))
+        data = {**parsed, "litellm_call_id": litellm_call_id}
 
         # Include original request and headers in the data
         data = await add_litellm_data_to_request(
@@ -145,7 +148,9 @@ async def rerank(
                 message=getattr(e, "message", str(e)),
                 type=openai_error_type(e, error_status_code(e, status.HTTP_400_BAD_REQUEST)),
                 param=openai_error_param(e),
-                headers=litellm_call_id_headers(litellm_call_id),
+                headers=under_caller_headers(
+                    relayable_raised_headers(e), litellm_call_id_headers(litellm_call_id) or {}
+                ),
                 code=error_status_code(e, status.HTTP_400_BAD_REQUEST),
             )
         else:

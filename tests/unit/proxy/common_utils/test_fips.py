@@ -30,7 +30,7 @@ from litellm.proxy.common_utils.fips import (
     openssl_enforces_fips,
 )
 from litellm.proxy.common_utils.fips_sigv4 import compute_sigv4_hmac_in_fips_provider
-from litellm.rust_bridge import _native
+from litellm.rust_bridge import _rust
 from litellm.types.proxy.ui_sso import ReturnedUITokenObject
 from tests.unit.proxy.conftest import start_as_fips_build
 
@@ -46,7 +46,7 @@ def _fips_mode_off_after_each_test() -> Iterator[None]:
 
 @pytest.fixture
 def fips_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_native, "fips_build", lambda: True)
+    monkeypatch.setattr(_rust, "fips_build", lambda: True)
 
 
 def _fake_openssl(monkeypatch: pytest.MonkeyPatch, *, fips_flag: int, scrypt_refused: bool) -> None:
@@ -151,7 +151,7 @@ def test_a_standard_build_is_never_refused(monkeypatch: pytest.MonkeyPatch) -> N
     _fake_openssl(monkeypatch, fips_flag=0, scrypt_refused=False)
     monkeypatch.setattr(rust_openssl, "is_fips_enabled", lambda: False)
     monkeypatch.delenv("LITELLM_SALT_KEY", raising=False)
-    monkeypatch.setattr(_native, "fips_build", lambda: False)
+    monkeypatch.setattr(_rust, "fips_build", lambda: False)
     assert fips_mode_refusal() is None
 
 
@@ -455,7 +455,7 @@ def test_turning_fips_mode_off_gives_botocore_its_crt_signers_and_its_own_hmac_b
 
 @pytest.fixture
 def fips_build_before_startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(_native, "fips_build", lambda: True)
+    monkeypatch.setattr(_rust, "fips_build", lambda: True)
     yield
     start_as_fips_build(monkeypatch, False)
 
@@ -486,7 +486,7 @@ def test_the_rds_iam_token_is_signed_with_hmac_digest_in_a_fips_build(
 
     client: Final = _RdsClient(sigv4_hmac_digest)
     with monkeypatch.context() as build:
-        build.setattr(_native, "fips_build", lambda: fips_build)
+        build.setattr(_rust, "fips_build", lambda: fips_build)
         build.setenv("LITELLM_FIPS_MODE", "true")
         try:
             generate_iam_auth_token("db.us-east-1.rds.amazonaws.com", "5432", "user", client)

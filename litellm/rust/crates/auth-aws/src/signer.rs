@@ -47,6 +47,11 @@ impl SigV4Signer {
         Self { clock, ..self }
     }
 
+    /// The AWS identity the requests are signed as.
+    pub fn access_key_id(&self) -> &str {
+        self.credentials.access_key_id()
+    }
+
     pub fn with_caller_headers(self, caller_headers: CallerSigningHeaders) -> Self {
         Self {
             caller_headers,
@@ -318,7 +323,7 @@ mod tests {
     use serde_json::{Value, json as json_value};
     use std::time::{Duration, UNIX_EPOCH};
 
-    use litellm_http::outbound::{json, signed};
+    use litellm_http::outbound::{json, sign_request};
 
     use super::*;
 
@@ -342,7 +347,7 @@ mod tests {
     }
 
     fn authorization(body: &Value, service: &'static str) -> String {
-        signed(
+        sign_request(
             json(URL, &[target()], body, None).unwrap(),
             &signer(service),
         )
@@ -355,7 +360,7 @@ mod tests {
 
     #[test]
     fn the_signature_verifies_against_the_bytes_that_are_sent() {
-        let sent = signed(
+        let sent = sign_request(
             json(
                 URL,
                 &[target()],
@@ -405,7 +410,7 @@ mod tests {
     }
 
     fn sent(headers: &[(&str, &str)], credentials: Credentials) -> Request {
-        signed(
+        sign_request(
             json(
                 URL,
                 &headers
@@ -520,7 +525,7 @@ mod tests {
         #[case] signed_headers: &str,
         #[case] signature: &str,
     ) {
-        let request = signed(
+        let request = sign_request(
             json(
                 url,
                 &caller
@@ -568,7 +573,7 @@ mod tests {
 
     #[test]
     fn a_forwarded_header_that_cannot_be_signed_is_the_callers_fault() {
-        let error = signed(
+        let error = sign_request(
             json(
                 URL,
                 &[("x-amz-meta-note".into(), "café".into())],
@@ -583,7 +588,7 @@ mod tests {
         let report = litellm_error::Report::new(&error).to_string();
         assert!(report.contains("x-amz-meta-note"), "{report}");
         assert!(error.is_request());
-        assert!(!error.dispatched());
+        assert!(!error.may_have_reached_provider());
     }
 
     #[test]
@@ -594,8 +599,8 @@ mod tests {
         })));
 
         assert!(matches!(
-            signed(request, &signer("textract")),
-            Err(error) if !error.dispatched() && !error.is_request()
+            sign_request(request, &signer("textract")),
+            Err(error) if !error.may_have_reached_provider() && !error.is_request()
         ));
     }
 }
