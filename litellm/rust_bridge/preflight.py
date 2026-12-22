@@ -38,8 +38,10 @@ def check_limits(kwargs: Mapping[str, object]) -> None:
         num_retries_per_request,
     )
     from litellm.litellm_core_utils.core_helpers import max_retries_per_request_hit
+    from litellm.llms.vertex_ai.credentials_source import reject_empty_vertex_credentials
 
     if max_budget and _current_cost > max_budget:
         raise BudgetExceededError(current_cost=_current_cost, max_budget=max_budget)
     if max_retries_per_request_hit(kwargs, num_retries_per_request):
         raise RuntimeError("Max retries per request hit!")
+    reject_empty_vertex_credentials(kwargs)

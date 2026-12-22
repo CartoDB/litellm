@@ -6,6 +6,7 @@ from typing import Final
 import pytest
 
 import litellm
+from litellm.types.utils import CredentialItem
 
 _VERTEX_OCR_REQUEST: Final = MappingProxyType(
     {
@@ -48,6 +49,19 @@ async def test_vertex_aocr_with_explicitly_empty_credentials_fails_instead_of_us
 ) -> None:
     with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
         await litellm.aocr(**_VERTEX_OCR_REQUEST, **credentials)
+
+
+@pytest.mark.usefixtures("ambient_google_credentials_missing")
+@pytest.mark.parametrize(("credentials", "empty_key"), _EMPTY_VERTEX_CREDENTIALS)
+def test_vertex_ocr_with_empty_credentials_from_a_stored_credential_fails_instead_of_using_ambient_credentials(
+    monkeypatch: pytest.MonkeyPatch, credentials: Mapping[str, object], empty_key: str
+) -> None:
+    stored: Final = CredentialItem(
+        credential_name="stored-vertex", credential_values=dict(credentials), credential_info={}
+    )
+    monkeypatch.setattr(litellm, "credential_list", [stored])
+    with pytest.raises(ValueError, match=f"The `{empty_key}` value is empty"):
+        litellm.ocr(**_VERTEX_OCR_REQUEST, litellm_credential_name="stored-vertex")
 
 
 @pytest.mark.usefixtures("ambient_google_credentials_missing")

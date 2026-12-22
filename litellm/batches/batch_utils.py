@@ -641,6 +641,7 @@ def extract_file_access_credentials(
             "vertex_project",
             "vertex_location",
             "vertex_credentials",
+            "vertex_ai_credentials",
             "gcs_bucket_name",
             "bucket_name",
             "s3_endpoint_url",
