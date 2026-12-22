@@ -36,7 +36,7 @@ def _listening_url(line: bytes) -> str | None:
         return None
     if not event.fields.message.startswith("Started query engine http server on "):
         return None
-    return f"http://{event.fields.ip}:{event.fields.port}"
+    return f"http://localhost:{event.fields.port}"
 
 
 def _publish_address(ready: asyncio.Future[str | None], address: str | None) -> None:

@@ -279,3 +279,13 @@ features:
         file: tests/unit/proxy/common_utils/test_encrypt_decrypt_utils.py
       - pattern: "async def test_ProxyConfig__update_llm_router_does_not_log_the_credentials_it_loads("
         file: tests/unit/proxy/proxy_server/test_proxy_config.py
+
+  - name: "Prisma Engine Reached Through localhost"
+    source_prs: []
+    description: "Upstream PR #50850 made the proxy talk to its Prisma query engine at http://127.0.0.1:<port>, while the stock Prisma client uses http://localhost:<port>. httpx honours the proxy environment variables, and self-hosted deployments behind an egress proxy list localhost but not 127.0.0.1 in NO_PROXY, so the engine status request went to the egress proxy, was denied with a 403, and the proxy never started. The engine URL uses localhost again. CARTO's own fix, not an upstream backport."
+    files:
+      - litellm/proxy/db/prisma_engine.py
+      - tests/unit/proxy/db/test_prisma_engine.py
+    verification:
+      - pattern: 'return f"http://localhost:{event.fields.port}"'
+        file: litellm/proxy/db/prisma_engine.py
