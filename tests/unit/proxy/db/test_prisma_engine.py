@@ -16,7 +16,7 @@ from litellm.proxy.db.prisma_engine import _listening_url
         (
             b'{"target":"query_engine::server","fields":{"ip":"127.0.0.1","port":"31415",'
             b'"message":"Started query engine http server on http://127.0.0.1:31415"}}',
-            "http://127.0.0.1:31415",
+            "http://localhost:31415",
         ),
         (b"", None),
         (b"query-engine version", None),
