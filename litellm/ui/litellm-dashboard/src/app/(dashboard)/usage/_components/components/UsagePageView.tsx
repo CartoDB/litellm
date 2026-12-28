@@ -30,6 +30,8 @@ import {
   useSpendReconciliationEnabled,
 } from "@/app/(dashboard)/hooks/uiSettings/useExperimentalCostFeatures";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
+import { useControlPlane } from "@/contexts/ControlPlaneContext";
+import { ControlPlaneActionTooltip } from "@/components/ControlPlaneShared";
 import useIsOrgAdmin from "@/app/(dashboard)/hooks/useIsOrgAdmin";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/users/useCurrentUser";
 import { useOrganizations } from "@/app/(dashboard)/hooks/organizations/useOrganizations";
@@ -158,6 +160,8 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
   const { data: agentsResponse } = useAgents();
   const { data: currentUser } = useCurrentUser();
   const isAdmin = hasProxyWideSpendView(userRole);
+  const controlPlane = useControlPlane();
+  const canViewErrors = isAdmin && !controlPlane;
   const canViewTagUsage = isAdmin || internalUserRoles.includes(userRole || "");
   const isOrgAdmin = useIsOrgAdmin();
   const canViewAgentUsage = hasCapability(userRole, "viewAgentUsage");
@@ -181,7 +185,7 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
     ],
     [spendReconciliationEnabled, promptCacheAlertsEnabled],
   );
-  const selectedTab = usageTabFromParams(urlParams, isAdmin, disabledTabs);
+  const selectedTab = usageTabFromParams(urlParams, isAdmin, canViewErrors, disabledTabs);
   const usageView = allowedViews.includes(selectedUsageView) ? selectedUsageView : DEFAULT_USAGE_VIEW;
 
   const selectedClient = CLIENT_USAGE_VIEWS.includes(usageView) ? urlParams.client : null;
@@ -293,7 +297,7 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
     errorMessage: aggregatedError,
     reload: reloadAggregated,
   } = useAggregatedDailyActivity({
-    fetch: () => ENTITY_API.user.aggregated(dailyActivityRequest as DailyActivityRequest),
+    fetch: (signal) => ENTITY_API.user.aggregated({ ...(dailyActivityRequest as DailyActivityRequest), signal }),
     enabled: dailyActivityRequest !== null && !reconciliationSelected,
     deps: [accessToken, startTime, endTime, effectiveUserId],
   });
@@ -308,7 +312,7 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
     [accessToken, startTime, endTime],
   );
   const { data: tagDailyRaw, loading: tagDailyLoading } = useAggregatedDailyActivity({
-    fetch: () => ENTITY_API.tag.aggregated(tagDailyRequest as DailyActivityRequest),
+    fetch: (signal) => ENTITY_API.tag.aggregated({ ...(tagDailyRequest as DailyActivityRequest), signal }),
     enabled: tagDailyRequest !== null && needsAgentSummary,
     deps: [accessToken, startTime, endTime, needsAgentSummary],
   });
@@ -331,10 +335,10 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
 
   // Gateway request counts (SGR). Admin-only: the source table is
   // deployment-wide, so a non-admin must not see it.
-  const gatewayRequest = useMemo(
-    () => (accessToken && startTime && endTime ? { accessToken, startTime, endTime } : null),
-    [accessToken, startTime, endTime],
-  );
+  const gatewayRequest = useMemo(() => {
+    if (controlPlane) return null;
+    return accessToken && startTime && endTime ? { accessToken, startTime, endTime } : null;
+  }, [controlPlane, accessToken, startTime, endTime]);
   const gatewayFetchIdRef = useRef(0);
   useEffect(() => {
     if (!isAdmin || !gatewayRequest) return;
@@ -480,12 +484,12 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
     [dailyActivityRequest],
   );
   const fetchKeyDetail = useCallback(
-    (apiKey: string) =>
-      dailyActivityRequest === null
-        ? Promise.resolve(undefined)
-        : ENTITY_API.user
-            .aggregated({ ...dailyActivityRequest, apiKey, apiKeyLimit: 1 })
-            .then((response) => keyDetailFromResponse(response, apiKey, teams)),
+    async (apiKey: string, signal: AbortSignal) => {
+      if (dailyActivityRequest === null) return undefined;
+      const detailRequest = { ...dailyActivityRequest, apiKey, apiKeyLimit: 1, signal };
+      const response = await ENTITY_API.user.aggregated(detailRequest);
+      return keyDetailFromResponse(response, apiKey, teams);
+    },
     [dailyActivityRequest, teams],
   );
 
@@ -593,9 +597,13 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
                         {t("usage.pageView.tabs.endpointActivity")}
                       </TabsTrigger>
                       {isAdmin && (
-                        <TabsTrigger value="errors" className="flex-none px-3">
-                          {t("usage.pageView.tabs.errors")}
-                        </TabsTrigger>
+                        <ControlPlaneActionTooltip
+                          reason={controlPlane ? t("controlPlane.actionUnavailable") : undefined}
+                        >
+                          <TabsTrigger value="errors" className="flex-none px-3" disabled={!canViewErrors}>
+                            {t("usage.pageView.tabs.errors")}
+                          </TabsTrigger>
+                        </ControlPlaneActionTooltip>
                       )}
                       {isAdmin && spendReconciliationEnabled && (
                         <TabsTrigger value="reconciliation" className="flex-none px-3">
@@ -822,7 +830,7 @@ const UsagePage: React.FC<UsagePageProps> = ({ teams, organizations, teamsLoadin
                   <TabsContent value="endpoints" keepMounted>
                     <EndpointUsage userSpendData={userSpendData} />
                   </TabsContent>
-                  {isAdmin && (
+                  {canViewErrors && (
                     <TabsContent value="errors">
                       <ErrorsTab
                         activity={requestErrorActivity}

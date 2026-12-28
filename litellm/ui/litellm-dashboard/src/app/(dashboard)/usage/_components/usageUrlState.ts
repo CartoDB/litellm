@@ -106,8 +106,10 @@ export const usageViewFromParams = (params: UsageUrlParams): UsageOption =>
 export const usageTabFromParams = (
   params: UsageUrlParams,
   isAdmin = true,
+  canViewErrors = isAdmin,
   disabledTabs: readonly UsageTab[] = [],
 ): UsageTab => {
+  if (params.tab === "errors" && !canViewErrors) return DEFAULT_USAGE_TAB;
   if (disabledTabs.some((tab) => tab === params.tab)) return DEFAULT_USAGE_TAB;
   return isUsageTab(params.tab) && (isAdmin || !ADMIN_ONLY_TABS.includes(params.tab)) ? params.tab : DEFAULT_USAGE_TAB;
 };
