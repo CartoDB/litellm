@@ -11306,6 +11306,7 @@ class TestGetUserObjectPermission:
         return prisma_client
 
     async def test_resolves_through_the_shared_permission_cache(self, rust_auth_stores: RustAuthStores):
+        from litellm.caching.dual_cache import DualCache
 
         user_row = MagicMock()
         user_row.object_permission_id = "perm-1"
@@ -11377,6 +11378,7 @@ class TestGetUserObjectPermission:
             assert await MCPRequestHandler._get_user_object_permission(auth) is None
 
     async def test_unreadable_user_row_places_no_ceiling(self, rust_auth_stores: RustAuthStores):
+        from litellm.caching.dual_cache import DualCache
 
         prisma_client = MagicMock()
         rust_auth_stores.user.error = Exception("db down")
@@ -11735,6 +11737,7 @@ class TestScopedSessionAdmission:
 async def test_fresh_mcp_user_permission_link_ignores_cached_and_replica_grants(
     monkeypatch, rust_auth_stores: RustAuthStores, failure
 ):
+    from litellm.caching.dual_cache import DualCache
     from litellm.proxy import proxy_server
     from litellm.proxy._types import LiteLLM_UserTable
 

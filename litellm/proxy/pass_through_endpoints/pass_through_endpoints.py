@@ -1756,7 +1756,6 @@ async def pass_through_request(
     operation: GenAIOperation | None = None,
     keep_target_query: bool = False,
     raw_response: bool = False,
-    validate_redirects: bool = False,
     response_owner: AsyncExitStack | None = None,
     *,
     preserve_trace_context: bool = False,
@@ -1787,7 +1786,6 @@ async def pass_through_request(
             litellm_params the request is logged with
         operation: Optional GenAI operation the route reports, unless the upstream names its own
         keep_target_query: Send the target URL's query exactly as given, adding none of the caller's query params
-        validate_redirects: Validate each redirect destination before forwarding the request.
         raw_response: Relay opaque response bytes without parsing, buffering or following redirects
         response_owner: Request-scoped owner that closes the upstream even if streaming never starts
         preserve_trace_context: Relay the caller trace context without injecting the proxy span
@@ -2309,7 +2307,6 @@ async def pass_through_request(
             forward_multipart=is_multipart,
             raw_body=state_raw_body,
             raw_response=raw_response,
-            validate_redirects=validate_redirects,
         )
         fallback_plan: Final[object] = getattr(getattr(request, "state", None), PASSTHROUGH_FALLBACK_STATE, None)
         if isinstance(fallback_plan, VectorStorePassthroughPlan):
@@ -3056,7 +3053,6 @@ def create_pass_through_route(
                         validate_redirects=validate_redirects,
                         operation=operation,
                         keep_target_query=keep_target_query,
-                        validate_redirects=validate_redirects,
                         preserve_trace_context=target_params.get("preserve_trace_context") is True,
                     )
                 finally:

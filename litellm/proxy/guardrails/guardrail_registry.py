@@ -1505,7 +1505,7 @@ class InMemoryGuardrailHandler:
         ):
             return existing
         return Guardrail(
-            **{  # pyright: ignore[reportArgumentType]  # row values arrive untyped from the database
+            **{
                 **guardrail,
                 "litellm_params": {
                     key: loaded_params.get(key) if contains_encrypted_marker(value) else value

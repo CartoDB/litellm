@@ -4144,13 +4144,12 @@ class MCPRequestHandler:
 
         # The org NAMES a permission; failing to read it is a KNOWN ceiling with unknown contents and
         # must not collapse into the None that means "no ceiling". Raising denies at every caller shape.
-        with CatalogEntitlements.without_snapshot() if user_api_key_auth.requires_fresh_policy else nullcontext():
-            return await MCPRequestHandler._load_named_object_permission(
-                principal=f"org {user_api_key_auth.org_id!r}",
-                object_permission_id=org_obj.object_permission_id,
-                prisma_client=prisma_client,
-                user_api_key_auth=user_api_key_auth,
-            )
+        return await MCPRequestHandler._load_named_object_permission(
+            principal=f"org {user_api_key_auth.org_id!r}",
+            object_permission_id=org_obj.object_permission_id,
+            prisma_client=prisma_client,
+            user_api_key_auth=user_api_key_auth,
+        )
 
     @staticmethod
     async def _get_allowed_mcp_servers_for_org(

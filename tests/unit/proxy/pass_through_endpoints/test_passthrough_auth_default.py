@@ -28,7 +28,7 @@ import respx
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from litellm.proxy.auth.auth_utils import pass_through_request_is_open
+from starlette.requests import Request
 
 from litellm.proxy._types import (
     LiteLLMRoutes,

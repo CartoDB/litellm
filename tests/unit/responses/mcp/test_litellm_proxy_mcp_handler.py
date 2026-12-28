@@ -53,9 +53,6 @@ from litellm.types.mcp import MCPTransport
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
 from litellm.types.responses.main import OutputFunctionToolCall
 from litellm.types.utils import CallTypes, GenericGuardrailAPIInputs, ModelResponse
-from litellm._logging import verbose_logger
-from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
-import logging
 
 STUB_KEY: Final = "key-a"
 STUB_ADMIN_KEY: Final = "key-admin"
@@ -71,7 +68,6 @@ def _setup_mcp_call_environment(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     proxy_module = types.SimpleNamespace(proxy_logging_obj=object(), prisma_client=None)
     monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", proxy_module)
 
-    server: Final = MCPServer(server_id="local", name="local", transport=MCPTransport.http, url="http://a")
     fake_manager = types.SimpleNamespace(
         catalog=types.SimpleNamespace(operation=nullcontext),
         get_registry=MagicMock(return_value={}),
@@ -79,8 +75,7 @@ def _setup_mcp_call_environment(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
         guardrails_for_tool_call=MagicMock(return_value=()),
         # Newer logging path calls this to enrich spend logs metadata
         get_mcp_server_from_tool_name=MagicMock(return_value=None),
-        get_mcp_server_by_name=MagicMock(side_effect=lambda name: server if name == server.name else None),
-        get_allowed_mcp_servers=AsyncMock(return_value=[server.server_id]),
+        get_mcp_server_by_name=MagicMock(return_value=None),
     )
     monkeypatch.setattr(
         "litellm.proxy.mcp_server.mcp_server_manager.global_mcp_server_manager",
@@ -662,13 +657,7 @@ async def test_a_tool_calls_spend_log_leaves_the_requests_budget_reservation_to_
         handler=list_reports,
         server_id=server.server_id,
     )
-    caller: Final = _caller_holding_a_budget_reservation("sk-tool-call-budget-hold").model_copy(
-        update={
-            "object_permission": LiteLLM_ObjectPermissionTable(
-                object_permission_id="op-budget-hold", mcp_servers=[server.server_id]
-            )
-        }
-    )
+    caller: Final = _caller_holding_a_budget_reservation("sk-tool-call-budget-hold")
 
     caller.object_permission = LiteLLM_ObjectPermissionTable(
         object_permission_id="report-grant", mcp_servers=[server.server_id]
@@ -1919,9 +1908,7 @@ TOOLSET_ROWS: Final = (
         tools=[{"server_id": "srv-1", "tool_name": "add"}, {"server_id": "srv-1", "tool_name": "calc-subtract"}],
     ),
     MCPToolset(
-        toolset_id="ts-subtract",
-        toolset_name="subtract-toolset",
-        tools=[{"server_id": "srv-1", "tool_name": "subtract"}],
+        toolset_id="ts-subtract", toolset_name="subtract-toolset", tools=[{"server_id": "srv-1", "tool_name": "subtract"}]
     ),
 )
 GATEWAY_SERVERS: Final = (
@@ -2071,11 +2058,7 @@ async def _calls_the_entries_run(
         monkeypatch, user, mcp_tools, _team_grants(*granted_toolsets), servers=servers
     )
     _deduplicated, tool_server_map = LiteLLM_Proxy_MCP_Handler._deduplicate_mcp_tools(tools, server_names)
-    tool_choice: Final = {
-        "type": "allowed_tools",
-        "mode": "auto",
-        "tools": [{"type": "mcp", "server_label": allowed_label}],
-    }
+    tool_choice: Final = {"type": "allowed_tools", "mode": "auto", "tools": [{"type": "mcp", "server_label": allowed_label}]}
     gateway: Final = await LiteLLM_Proxy_MCP_Handler.gateway_tools(
         tool_choice, {**tool_server_map, **unresolvable_tools}, mcp_tools, user, _team_grants(*granted_toolsets)
     )

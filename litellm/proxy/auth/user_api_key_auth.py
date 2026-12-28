@@ -1906,7 +1906,7 @@ def pass_through_auth_off(route: str, pass_through_endpoints: Sequence[object] |
     """A configured pass-through endpoint on ``route`` turns auth off. ``auth`` defaults to on: a raw config
     dict without the key must never become an unauthenticated forwarder."""
     return any(
-        not pass_through_auth_enabled(endpoint, default=True)
+        endpoint.get("auth", True) is not True
         for endpoint in _route_pass_through_endpoints(route, pass_through_endpoints)
     )
 
