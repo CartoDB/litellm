@@ -1320,7 +1320,7 @@ def _map_vertex_exception(
             ),
             litellm_debug_info=extra_information,
         )
-    elif "API key not valid." in error_str:
+    elif "API key not valid." in error_str or "invalid_grant" in error_str:
         raise AuthenticationError(
             message=f"{custom_llm_provider.capitalize()}Exception - {error_str}",
             model=model,

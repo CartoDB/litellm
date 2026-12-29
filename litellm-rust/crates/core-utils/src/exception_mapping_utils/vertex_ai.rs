@@ -41,7 +41,7 @@ pub(super) const RULES: &[Rule] = &[
         PublicError::InternalServer,
     ),
     Rule::new(
-        |mapping| mapping.error_str.contains("API key not valid."),
+        |mapping| contains_any(&mapping.error_str, &["API key not valid.", "invalid_grant"]),
         PublicError::Authentication,
     ),
     Rule::new(
@@ -104,6 +104,10 @@ mod tests {
     #[case::unknown_error("None Unknown Error.", PublicError::InternalServer)]
     #[case::no_parts("Content has no parts.", PublicError::InternalServer)]
     #[case::api_key_not_valid("API key not valid.", PublicError::Authentication)]
+    #[case::invalid_grant(
+        "('invalid_grant: Invalid JWT Signature.', {'error': 'invalid_grant'})",
+        PublicError::Authentication
+    )]
     #[case::response_blocked("The response was blocked.", PublicError::ContentPolicyViolation)]
     #[case::output_blocked(
         "Output blocked by content filtering policy",

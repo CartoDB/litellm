@@ -667,6 +667,26 @@ def test_vertex_ai_rate_limit_error_mapping(error_message, should_raise_rate_lim
             )
 
 
+@pytest.mark.parametrize("custom_llm_provider", ["vertex_ai", "vertex_ai_beta"])
+def test_vertex_invalid_grant_maps_to_authentication_error(custom_llm_provider: str) -> None:
+    from google.auth.exceptions import RefreshError
+
+    original_exception: Final = RefreshError(
+        "invalid_grant: Invalid JWT Signature.",
+        {"error": "invalid_grant", "error_description": "Invalid JWT Signature."},
+    )
+
+    with pytest.raises(litellm.AuthenticationError) as excinfo:
+        exception_type(
+            model="gemini-3.5-flash",
+            original_exception=original_exception,
+            custom_llm_provider=custom_llm_provider,
+        )
+
+    assert excinfo.value.status_code == 401
+    assert "invalid_grant" in excinfo.value.message
+
+
 def test_vertex_status_code_429_ignores_403_token_in_message() -> None:
     original_exception: Final = BaseLLMException(status_code=429, message="scripted vertex rejection f4039")
 
